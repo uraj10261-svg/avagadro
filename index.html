@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MolLab — Molecular Viewer, Optimizer &amp; Analysis</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-app: #0b0f14;
+      --bg-panel: #131922;
+      --bg-card: #1a222e;
+      --bg-hover: #242f3f;
+      --border: #2a3546;
+      --text: #e6edf3;
+      --text-dim: #8b98a8;
+      --accent: #4da6ff;
+      --green: #3fb950;
+      --amber: #d29922;
+      --red: #f85149;
+      --purple: #a371f7;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    body.light-theme {
+      --bg-app: #f3f6fa;
+      --bg-panel: #ffffff;
+      --bg-card: #f7f9fc;
+      --bg-hover: #e8eef6;
+      --border: #d0d8e4;
+      --text: #1b2430;
+      --text-dim: #5c6a7d;
+      --accent: #0969da;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      padding: 7px 10px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14px; margin-right: 4px; }
+    .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+    .tb-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+    .btn, select, input[type="text"] {
+      background: var(--bg-card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 9px; font-size: 12px; font-family: inherit;
+    }
+    .btn, select { cursor: pointer; transition: background 0.14s, border-color 0.14s; }
+    .btn:hover:not(:disabled), select:hover { background: var(--bg-hover); border-color: var(--accent); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-primary { background: #1f6feb; border-color: #388bfd; color: #fff; font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: #388bfd; }
+    .btn-active { background: rgba(77,166,255,0.18); border-color: var(--accent); color: var(--accent); }
+    .btn-danger { border-color: var(--red); color: var(--red); }
+
+    .check-label, .slider-wrap {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-dim); user-select: none;
+    }
+    .slider-wrap input[type="range"] { width: 68px; accent-color: var(--accent); cursor: pointer; }
+
+    /* Workspace */
+    .workspace { display: flex; flex: 1; min-height: 0; }
+
+    /* Left Sidebar */
+    .sidebar {
+      width: 215px; min-width: 185px; background: var(--bg-panel);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+    }
+    .sidebar-header {
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .sidebar-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); }
+    .sidebar-search { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    .sidebar-search input { width: 100%; font-size: 12px; padding: 4px 8px; }
+    .mol-list { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 3px; }
+    .mol-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent;
+    }
+    .mol-item:hover { background: var(--bg-card); }
+    .mol-item.active { background: rgba(77,166,255,0.15); border-color: rgba(77,166,255,0.45); }
+    .mol-item-name { font-weight: 500; font-size: 12px; }
+    .mol-item-formula { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+
+    /* Center Viewport */
+    .viewport-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; background: var(--bg-app); }
+    #mol-canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #labels-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    .atom-label {
+      position: absolute; transform: translate(-50%, -50%);
+      background: rgba(11,15,20,0.82); color: #fff; border: 1px solid rgba(255,255,255,0.24);
+      border-radius: 4px; padding: 1px 4px; font-family: var(--font-mono); font-size: 10px; white-space: nowrap;
+    }
+    .hover-tooltip {
+      position: absolute; pointer-events: none; display: none; z-index: 30;
+      background: var(--bg-panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 8px; font-size: 11.5px; font-family: var(--font-mono);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    }
+    .viewport-hint {
+      position: absolute; bottom: 8px; left: 10px; padding: 4px 9px; border-radius: 6px;
+      background: rgba(19,25,34,0.82); border: 1px solid var(--border); color: #cbd5e1;
+      font-size: 11px; pointer-events: none;
+    }
+    .build-bar {
+      position: absolute; top: 10px; left: 10px; display: none; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: var(--bg-panel); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 8px; z-index: 15;
+    }
+    .build-bar.visible { display: flex; }
+    .drop-overlay {
+      position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 12px;
+      background: rgba(19,25,34,0.88); display: none; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 600; color: var(--accent); z-index: 25; pointer-events: none;
+    }
+    .drop-overlay.visible { display: flex; }
+    .error-banner {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(248,81,73,0.18); border: 1px solid var(--red); color: #ffdcd7;
+      padding: 6px 14px; border-radius: 8px; font-size: 12px; display: none; z-index: 40;
+    }
+
+    /* Right Tabbed Panel */
+    .right-panel {
+      width: 350px; min-width: 300px; background: var(--bg-panel);
+      border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+    }
+    .tabs {
+      display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--bg-card);
+    }
+    .tab-btn {
+      flex: 1 1 auto; padding: 8px 6px; font-size: 11.5px; font-weight: 600;
+      background: transparent; color: var(--text-dim); border: none; border-bottom: 2px solid transparent;
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--bg-panel); }
+    .tab-content { flex: 1; overflow-y: auto; padding: 10px; display: none; flex-direction: column; gap: 10px; }
+    .tab-content.active { display: flex; }
+
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 11px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim);
+    }
+    .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+    .kv { display: flex; flex-direction: column; gap: 1px; }
+    .kv-label { font-size: 10.5px; color: var(--text-dim); }
+    .kv-val { font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+
+    .badge {
+      font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      border: 1px solid var(--border); text-transform: none; letter-spacing: 0;
+    }
+    .badge-idle { color: var(--text-dim); }
+    .badge-running { color: var(--accent); border-color: var(--accent); background: rgba(77,166,255,0.12); }
+    .badge-converged { color: var(--green); border-color: var(--green); background: rgba(63,185,80,0.12); }
+    .badge-paused { color: var(--amber); border-color: var(--amber); background: rgba(210,153,34,0.12); }
+
+    canvas.chart-canvas {
+      width: 100%; height: 130px; background: var(--bg-app);
+      border: 1px solid var(--border); border-radius: 6px; display: block;
+    }
+    .table-scroll { max-height: 170px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--font-mono); }
+    th, td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: var(--bg-panel); color: var(--text-dim); font-family: var(--font-sans); font-weight: 600; position: sticky; top: 0; }
+    tr:last-child td { border-bottom: none; }
+
+    /* Help Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 100;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.visible { display: flex; }
+    .modal {
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px;
+      max-width: 560px; width: 100%; max-height: 85vh; overflow-y: auto; padding: 18px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal h2 { font-size: 16px; }
+    .modal p, .modal li { font-size: 12.5px; line-height: 1.5; color: var(--text-dim); }
+    .modal ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+    .kbd {
+      display: inline-block; padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono);
+      font-size: 11px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text);
+    }
+
+    @media (max-width: 960px) {
+      html, body { overflow: auto; }
+      #app { height: auto; min-height: 100vh; }
+      .workspace { flex-direction: column; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); max-height: 170px; }
+      .mol-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
+      .mol-item { flex: 0 0 auto; gap: 8px; }
+      .viewport-wrap { height: 52vh; min-height: 300px; }
+      .right-panel { width: 100%; border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <header class="toolbar">
+    <div class="brand"><span class="brand-dot"></span><span>MolLab</span></div>
+
+    <div class="tb-group">
+      <select id="style-select" title="Display Style (Keys 1-4)">
+        <option value="ball-stick">1: Ball &amp; Stick</option>
+        <option value="sticks">2: Sticks</option>
+        <option value="space-fill">3: Space-Fill</option>
+        <option value="wireframe">4: Wireframe</option>
+      </select>
+      <button id="btn-labels" class="btn" title="Toggle Atom Labels">Labels</button>
+      <button id="btn-autorotate" class="btn" title="Auto-Rotate Camera">Auto-Spin</button>
+      <button id="btn-fit" class="btn" title="Fit View">Fit</button>
+    </div>
+
+    <div class="tb-sep"></div>
+
+    <div class="tb-group">
+      <select id="algo-select" title="Optimizer Algorithm">
+        <option value="fire">FIRE</option>
+        <option value="cg">Conjugate Gradient</option>
+        <option value="sd">Steepest Descent</option>
+      </select>
+      <button id="btn-opt" class="btn btn-primary" title="Optimize (Space)">Optimize</button>
+      <button id="btn-pause" class="btn" disabled>Pause</button>
+      <button id="btn-reset" class="btn" title="Reset Geometry (R)">Reset</button>
+      <button id="btn-distort" class="btn" title="Add ~0.3 Å Noise (D)">Distort</button>
+      <label class="slider-wrap"><span>Speed</span><input id="speed-slider" type="range" min="1" max="20" value="5" /><span id="speed-val">5x</span></label>
+      <label class="check-label"><input id="chk-ghost" type="checkbox" /><span>Ghost</span></label>
+    </div>
+
+    <div class="tb-sep"></div>
+
+    <div class="tb-group">
+      <input id="file-xyz" type="file" accept=".xyz" hidden />
+      <button id="btn-open-xyz" class="btn">Open .xyz</button>
+      <button id="btn-export-xyz" class="btn">Export XYZ</button>
+      <button id="btn-png" class="btn">PNG</button>
+      <button id="btn-theme" class="btn" title="Toggle Dark/Light Theme">Theme</button>
+      <button id="btn-help" class="btn" title="Help &amp; Shortcuts">?</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Library (20)</span>
+        <div class="tb-group">
+          <button id="btn-prev" class="btn" style="padding:2px 7px;">&lsaquo;</button>
+          <button id="btn-next" class="btn" style="padding:2px 7px;">&rsaquo;</button>
+        </div>
+      </div>
+      <div class="sidebar-search">
+        <input id="mol-search" type="text" placeholder="Filter molecules..." />
+      </div>
+      <div id="mol-list" class="mol-list"></div>
+    </aside>
+
+    <section id="viewport-wrap" class="viewport-wrap">
+      <canvas id="mol-canvas"></canvas>
+      <div id="labels-layer"></div>
+      <div id="hover-tooltip" class="hover-tooltip"></div>
+
+      <div class="viewport-hint">
+        Drag: Rotate &middot; Right-drag: Pan &middot; Scroll: Zoom &middot; Click atoms: Measure &middot; Drop .xyz
+      </div>
+      <div id="drop-overlay" class="drop-overlay">Drop .xyz file to load</div>
+      <div id="error-banner" class="error-banner"></div>
+    </section>
+
+    <aside class="right-panel">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="info">Info</button>
+        <button class="tab-btn" data-tab="optimize">Optimize</button>
+        <button class="tab-btn" data-tab="charges">Charges</button>
+        <button class="tab-btn" data-tab="torsion">Torsion</button>
+        <button class="tab-btn" data-tab="vibrations">Vib/MD</button>
+        <button class="tab-btn" data-tab="compare">Compare</button>
+      </div>
+
+      <!-- INFO TAB -->
+      <div id="tab-info" class="tab-content active">
+        <div class="card">
+          <div class="card-header"><span id="info-name">Molecule</span><span id="info-formula" style="font-family:var(--font-mono);color:var(--text);">—</span></div>
+          <div class="kv-grid">
+            <div class="kv"><span class="kv-label">Mol. Weight</span><span class="kv-val" id="info-mw">—</span></div>
+            <div class="kv"><span class="kv-label">Atoms / Bonds</span><span class="kv-val" id="info-counts">—</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span>Selection &amp; Measurement</span><button id="btn-clear-sel" class="btn" style="padding:2px 6px;font-size:10.5px;">Clear</button></div>
+          <div id="measure-box" style="font-family:var(--font-mono);font-size:11.5px;line-height:1.5;">
+            <span style="color:var(--text-dim);font-family:var(--font-sans);">Click 2 atoms for distance, 3 for angle, 4 for dihedral.</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span>VSEPR &amp; Hybridization</span></div>
+          <div class="table-scroll">
+            <table><thead><tr><th>Atom</th><th>Hyb</th><th>Shape</th><th>Ideal/Act</th></tr></thead><tbody id="vsepr-tbody"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPTIMIZE TAB -->
+      <div id="tab-optimize" class="tab-content">
+        <div class="card">
+          <div class="card-header"><span>Status</span><span id="opt-badge" class="badge badge-idle">Idle</span></div>
+          <div class="kv-grid">
+            <div class="kv"><span class="kv-label">Total Energy</span><span class="kv-val" id="opt-energy">—</span></div>
+            <div class="kv"><span class="kv-label">Iteration</span><span class="kv-val" id="opt-iter">0 / 500</span></div>
+            <div class="kv"><span class="kv-label">Max Force</span><span class="kv-val" id="opt-force">—</span></div>
+            <div class="kv"><span class="kv-label">Converged</span><span class="kv-val" id="opt-conv">No</span></div>
+          </div>
+          <canvas id="energy-chart" class="chart-canvas" width="310" height="130"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span>Energy Decomposition</span></div>
+          <canvas id="decomp-chart" class="chart-canvas" style="height:84px;" width="310" height="84"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span>Bond Lengths (Before &rarr; Current)</span></div>
+          <div class="table-scroll"><table><thead><tr><th>Bond</th><th>Before</th><th>Current</th></tr></thead><tbody id="bonds-tbody"></tbody></table></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span>Bond Angles (Before &rarr; Current)</span></div>
+          <div class="table-scroll"><table><thead><tr><th>Angle</th><th>Before</th><th>Current</th></tr></thead><tbody id="angles-tbody"></tbody></table></div>
+        </div>
+      </div>
+
+      <!-- CHARGES TAB -->
+      <div id="tab-charges" class="tab-content">
+        <div class="card">
+          <div class="card-header"><span>Electrostatics &amp; Dipole</span></div>
+          <div class="tb-group">
+            <label class="check-label"><input id="chk-color-charge" type="checkbox" /><span>Color by Charge (Red &minus; / Blue +)</span></label>
+            <label class="check-label"><input id="chk-dipole-arrow" type="checkbox" checked /><span>Show Dipole Arrow</span></label>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><span class="kv-label">Dipole Moment</span><span class="kv-val" id="dipole-mag">0.00 D</span></div>
+            <div class="kv"><span class="kv-label">Polarity</span><span class="kv-val" id="dipole-verdict">Nonpolar</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span>Partial Charges (q)</span></div>
+          <div class="table-scroll"><table><thead><tr><th>Atom</th><th>EN</th><th>Charge (e)</th></tr></thead><tbody id="charges-tbody"></tbody></table></div>
+        </div>
+      </div>
+
+      <!-- TORSION TAB -->
+      <div id="tab-torsion" class="tab-content">
+        <div class="card">
+          <div class="card-header"><span>Rotatable Bond Scan</span></div>
+          <select id="torsion-select"></select>
+          <div class="tb-group">
+            <button id="btn-torsion-scan" class="btn btn-primary">Scan 0–360°</button>
+            <label class="slider-wrap" style="flex:1;"><span>Angle</span><input id="torsion-slider" type="range" min="0" max="360" value="0" style="flex:1;" /><span id="torsion-val">0°</span></label>
+          </div>
+          <canvas id="torsion-chart" class="chart-canvas" width="310" height="145"></canvas>
+        </div>
+      </div>
+
+      <!-- VIBRATIONS & MD TAB -->
+      <div id="tab-vibrations" class="tab-content">
+        <div class="card">
+          <div class="card-header"><span>Vibrational Modes (Hessian)</span></div>
+          <div class="tb-group">
+            <button id="btn-calc-vib" class="btn btn-primary">Compute Modes</button>
+            <select id="vib-mode-select" style="flex:1;"></select>
+            <button id="btn-play-vib" class="btn" disabled>Animate</button>
+          </div>
+          <canvas id="vib-chart" class="chart-canvas" width="310" height="130"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><span>Molecular Dynamics (Velocity Verlet)</span></div>
+          <div class="tb-group">
+            <button id="btn-md-toggle" class="btn btn-primary">Start MD</button>
+            <label class="check-label"><input id="chk-thermostat" type="checkbox" checked /><span>Thermostat</span></label>
+          </div>
+          <label class="slider-wrap"><span>Temp:</span><input id="md-temp" type="range" min="50" max="1000" step="10" value="300" style="flex:1;" /><span id="md-temp-val">300 K</span></label>
+          <div class="kv-grid">
+            <div class="kv"><span class="kv-label">Inst. Temp</span><span class="kv-val" id="md-inst-temp">—</span></div>
+            <div class="kv"><span class="kv-label">Kinetic E</span><span class="kv-val" id="md-ke">—</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- COMPARE TAB -->
+      <div id="tab-compare" class="tab-content">
+        <div class="card">
+          <div class="card-header"><span>Optimizer Benchmark</span><button id="btn-run-compare" class="btn btn-primary">Run All 3</button></div>
+          <p style="font-size:11.5px;color:var(--text-dim);">Runs Steepest Descent, Conjugate Gradient, and FIRE from the same distorted geometry.</p>
+          <canvas id="compare-chart" class="chart-canvas" width="310" height="150"></canvas>
+          <div id="compare-summary" style="font-family:var(--font-mono);font-size:11px;line-height:1.5;color:var(--text-dim);"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- First-visit / Help Modal -->
+<div id="help-modal" class="modal-backdrop">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h2>Welcome to MolLab</h2>
+      <button id="btn-close-help" class="btn">Close</button>
+    </div>
+    <p>A self-contained 3D molecular viewer, custom force-field optimizer, and analysis suite running 100% locally in your browser.</p>
+    <ul>
+      <li><strong>Mouse:</strong> Left-drag to rotate, Right-drag to pan, Scroll to zoom, Click atoms to measure (2 = distance, 3 = angle, 4 = dihedral).</li>
+      <li><strong>Shortcuts:</strong> <span class="kbd">Space</span> Optimize/Pause, <span class="kbd">R</span> Reset, <span class="kbd">D</span> Distort, <span class="kbd">1</span>–<span class="kbd">4</span> Display styles, <span class="kbd">Ctrl+Z</span>/<span class="kbd">Y</span> Undo/Redo in Build mode.</li>
+      <li><strong>Tabs:</strong> Inspect VSEPR shapes, partial charges &amp; dipole moment, rotatable bond torsion scans, Hessian normal modes, Velocity Verlet MD, and algorithm benchmarks.</li>
+    </ul>
+  </div>
+</div>
+
+<!--
+  Three.js r128 + OrbitControls (CDN).
+  For 100% offline use without internet: download three.min.js and OrbitControls.js
+  and paste their contents inline inside <script> tags replacing these two src tags.
+-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+// ==================== DATA ====================
+const MOLECULES = [
+  { name: "Water", formula: "H2O", atoms: [{el:"O",x:0,y:0,z:0},{el:"H",x:0.76,y:0.59,z:0},{el:"H",x:-0.76,y:0.59,z:0}], bonds: [[0,1,1],[0,2,1]] },
+  { name: "Methane", formula: "CH4", atoms: [{el:"C",x:0,y:0,z:0},{el:"H",x:0.63,y:0.63,z:0.63},{el:"H",x:-0.63,y:-0.63,z:0.63},{el:"H",x:-0.63,y:0.63,z:-0.63},{el:"H",x:0.63,y:-0.63,z:-0.63}], bonds: [[0,1,1],[0,2,1],[0,3,1],[0,4,1]] },
+  { name: "Ammonia", formula: "NH3", atoms: [{el:"N",x:0,y:0,z:0.12},{el:"H",x:0.94,y:0,z:-0.27},{el:"H",x:-0.47,y:0.81,z:-0.27},{el:"H",x:-0.47,y:-0.81,z:-0.27}], bonds: [[0,1,1],[0,2,1],[0,3,1]] },
+  { name: "Carbon dioxide", formula: "CO2", atoms: [{el:"C",x:0,y:0,z:0},{el:"O",x:-1.22,y:0,z:0},{el:"O",x:1.22,y:0,z:0}], bonds: [[0,1,2],[0,2,2]] },
+  { name: "Ethane", formula: "C2H6", atoms: [{el:"C",x:-0.77,y:0,z:0},{el:"C",x:0.77,y:0,z:0},{el:"H",x:-1.14,y:1.03,z:0},{el:"H",x:-1.14,y:-0.51,z:0.89},{el:"H",x:-1.14,y:-0.51,z:-0.89},{el:"H",x:1.14,y:-1.03,z:0},{el:"H",x:1.14,y:0.51,z:0.89},{el:"H",x:1.14,y:0.51,z:-0.89}], bonds: [[0,1,1],[0,2,1],[0,3,1],[0,4,1],[1,5,1],[1,6,1],[1,7,1]] },
+  { name: "Ethene", formula: "C2H4", atoms: [{el:"C",x:-0.67,y:0,z:0},{el:"C",x:0.67,y:0,z:0},{el:"H",x:-1.23,y:0.94,z:0},{el:"H",x:-1.23,y:-0.94,z:0},{el:"H",x:1.23,y:0.94,z:0},{el:"H",x:1.23,y:-0.94,z:0}], bonds: [[0,1,2],[0,2,1],[0,3,1],[1,4,1],[1,5,1]] },
+  { name: "Ethyne", formula: "C2H2", atoms: [{el:"C",x:-0.6,y:0,z:0},{el:"C",x:0.6,y:0,z:0},{el:"H",x:-1.69,y:0,z:0},{el:"H",x:1.69,y:0,z:0}], bonds: [[0,1,3],[0,2,1],[1,3,1]] },
+  { name: "Methanol", formula: "CH3OH", atoms: [{el:"C",x:-0.71,y:0,z:0},{el:"O",x:0.72,y:0,z:0},{el:"H",x:-1.07,y:1.03,z:0},{el:"H",x:-1.07,y:-0.51,z:0.89},{el:"H",x:-1.07,y:-0.51,z:-0.89},{el:"H",x:1.04,y:0.9,z:0}], bonds: [[0,1,1],[0,2,1],[0,3,1],[0,4,1],[1,5,1]] },
+  { name: "Ethanol", formula: "C2H5OH", atoms: [{el:"C",x:-1.2,y:-0.2,z:0},{el:"C",x:0.15,y:0.52,z:0},{el:"O",x:1.22,y:-0.43,z:0},{el:"H",x:-2.01,y:0.53,z:0},{el:"H",x:-1.28,y:-0.83,z:0.89},{el:"H",x:-1.28,y:-0.83,z:-0.89},{el:"H",x:0.23,y:1.15,z:0.89},{el:"H",x:0.23,y:1.15,z:-0.89},{el:"H",x:2.05,y:0.05,z:0}], bonds: [[0,1,1],[1,2,1],[0,3,1],[0,4,1],[0,5,1],[1,6,1],[1,7,1],[2,8,1]] },
+  { name: "Propane", formula: "C3H8", atoms: [{el:"C",x:-1.26,y:-0.25,z:0},{el:"C",x:0,y:0.55,z:0},{el:"C",x:1.26,y:-0.25,z:0},{el:"H",x:-2.15,y:0.38,z:0},{el:"H",x:-1.3,y:-0.89,z:0.89},{el:"H",x:-1.3,y:-0.89,z:-0.89},{el:"H",x:0,y:1.2,z:0.88},{el:"H",x:0,y:1.2,z:-0.88},{el:"H",x:2.15,y:0.38,z:0},{el:"H",x:1.3,y:-0.89,z:0.89},{el:"H",x:1.3,y:-0.89,z:-0.89}], bonds: [[0,1,1],[1,2,1],[0,3,1],[0,4,1],[0,5,1],[1,6,1],[1,7,1],[2,8,1],[2,9,1],[2,10,1]] },
+  { name: "Acetic acid", formula: "CH3COOH", atoms: [{el:"C",x:-1.35,y:0,z:0},{el:"C",x:0.15,y:0,z:0},{el:"O",x:0.78,y:1.05,z:0},{el:"O",x:0.8,y:-1.25,z:0},{el:"H",x:1.74,y:-1.1,z:0},{el:"H",x:-1.72,y:1.02,z:0},{el:"H",x:-1.72,y:-0.51,z:0.89},{el:"H",x:-1.72,y:-0.51,z:-0.89}], bonds: [[0,1,1],[1,2,2],[1,3,1],[3,4,1],[0,5,1],[0,6,1],[0,7,1]] },
+  { name: "Acetone", formula: "C3H6O", atoms: [{el:"C",x:0,y:0,z:0},{el:"O",x:0,y:1.22,z:0},{el:"C",x:-1.3,y:-0.75,z:0},{el:"C",x:1.3,y:-0.75,z:0},{el:"H",x:-2.15,y:-0.07,z:0},{el:"H",x:-1.35,y:-1.38,z:0.89},{el:"H",x:-1.35,y:-1.38,z:-0.89},{el:"H",x:2.15,y:-0.07,z:0},{el:"H",x:1.35,y:-1.38,z:0.89},{el:"H",x:1.35,y:-1.38,z:-0.89}], bonds: [[0,1,2],[0,2,1],[0,3,1],[2,4,1],[2,5,1],[2,6,1],[3,7,1],[3,8,1],[3,9,1]] },
+  { name: "Formaldehyde", formula: "CH2O", atoms: [{el:"C",x:0,y:0,z:0},{el:"O",x:0,y:1.22,z:0},{el:"H",x:-0.94,y:-0.54,z:0},{el:"H",x:0.94,y:-0.54,z:0}], bonds: [[0,1,2],[0,2,1],[0,3,1]] },
+  { name: "Hydrogen cyanide", formula: "HCN", atoms: [{el:"H",x:-1.65,y:0,z:0},{el:"C",x:-0.56,y:0,z:0},{el:"N",x:0.6,y:0,z:0}], bonds: [[0,1,1],[1,2,3]] },
+  { name: "Benzene", formula: "C6H6", atoms: [{el:"C",x:1.39,y:0,z:0},{el:"C",x:0.695,y:1.204,z:0},{el:"C",x:-0.695,y:1.204,z:0},{el:"C",x:-1.39,y:0,z:0},{el:"C",x:-0.695,y:-1.204,z:0},{el:"C",x:0.695,y:-1.204,z:0},{el:"H",x:2.48,y:0,z:0},{el:"H",x:1.24,y:2.148,z:0},{el:"H",x:-1.24,y:2.148,z:0},{el:"H",x:-2.48,y:0,z:0},{el:"H",x:-1.24,y:-2.148,z:0},{el:"H",x:1.24,y:-2.148,z:0}], bonds: [[0,1,2],[1,2,1],[2,3,2],[3,4,1],[4,5,2],[5,0,1],[0,6,1],[1,7,1],[2,8,1],[3,9,1],[4,10,1],[5,11,1]] },
+  { name: "Cyclohexane", formula: "C6H12", atoms: [{el:"C",x:1.45,y:0,z:0.25},{el:"C",x:0.72,y:1.26,z:-0.25},{el:"C",x:-0.72,y:1.26,z:0.25},{el:"C",x:-1.45,y:0,z:-0.25},{el:"C",x:-0.72,y:-1.26,z:0.25},{el:"C",x:0.72,y:-1.26,z:-0.25},{el:"H",x:1.45,y:0,z:1.34},{el:"H",x:2.48,y:0,z:-0.1},{el:"H",x:0.72,y:1.26,z:-1.34},{el:"H",x:1.24,y:2.15,z:0.1},{el:"H",x:-0.72,y:1.26,z:1.34},{el:"H",x:-1.24,y:2.15,z:-0.1},{el:"H",x:-1.45,y:0,z:-1.34},{el:"H",x:-2.48,y:0,z:0.1},{el:"H",x:-0.72,y:-1.26,z:1.34},{el:"H",x:-1.24,y:-2.15,z:-0.1},{el:"H",x:0.72,y:-1.26,z:-1.34},{el:"H",x:1.24,y:-2.15,z:0.1}], bonds: [[0,1,1],[1,2,1],[2,3,1],[3,4,1],[4,5,1],[5,0,1],[0,6,1],[0,7,1],[1,8,1],[1,9,1],[2,10,1],[2,11,1],[3,12,1],[3,13,1],[4,14,1],[4,15,1],[5,16,1],[5,17,1]] },
+  { name: "Urea", formula: "CH4N2O", atoms: [{el:"C",x:0,y:0,z:0},{el:"O",x:0,y:1.22,z:0},{el:"N",x:-1.25,y:-0.72,z:0},{el:"N",x:1.25,y:-0.72,z:0},{el:"H",x:-2.12,y:-0.22,z:0},{el:"H",x:-1.25,y:-1.73,z:0},{el:"H",x:2.12,y:-0.22,z:0},{el:"H",x:1.25,y:-1.73,z:0}], bonds: [[0,1,2],[0,2,1],[0,3,1],[2,4,1],[2,5,1],[3,6,1],[3,7,1]] },
+  { name: "Glycine", formula: "C2H5NO2", atoms: [{el:"N",x:-1.95,y:0.35,z:0},{el:"C",x:-0.65,y:-0.35,z:0},{el:"C",x:0.55,y:0.55,z:0},{el:"O",x:0.5,y:1.77,z:0},{el:"O",x:1.75,y:-0.15,z:0},{el:"H",x:-2.65,y:-0.35,z:0.25},{el:"H",x:-1.95,y:1.05,z:0.72},{el:"H",x:-0.6,y:-1,z:0.88},{el:"H",x:-0.6,y:-1,z:-0.88},{el:"H",x:2.48,y:0.48,z:0}], bonds: [[0,1,1],[1,2,1],[2,3,2],[2,4,1],[0,5,1],[0,6,1],[1,7,1],[1,8,1],[4,9,1]] },
+  { name: "Hydrogen peroxide", formula: "H2O2", atoms: [{el:"O",x:-0.74,y:0,z:0},{el:"O",x:0.74,y:0,z:0},{el:"H",x:-1.0,y:0.9,z:0.2},{el:"H",x:1.0,y:-0.3,z:0.85}], bonds: [[0,1,1],[0,2,1],[1,3,1]] },
+  { name: "Ozone", formula: "O3", atoms: [{el:"O",x:0,y:0.4,z:0},{el:"O",x:-1.08,y:-0.25,z:0},{el:"O",x:1.08,y:-0.25,z:0}], bonds: [[0,1,2],[0,2,1]] }
+];
+
+// ==================== ELEMENTS ====================
+const ELEMENTS = {
+  H:  { symbol:"H",  name:"Hydrogen",   mass:1.008,  color:"#ffffff", vdw:1.20, cov:0.31, en:2.20, val:1 },
+  C:  { symbol:"C",  name:"Carbon",     mass:12.011, color:"#909090", vdw:1.70, cov:0.76, en:2.55, val:4 },
+  N:  { symbol:"N",  name:"Nitrogen",   mass:14.007, color:"#3050f8", vdw:1.55, cov:0.71, en:3.04, val:3 },
+  O:  { symbol:"O",  name:"Oxygen",     mass:15.999, color:"#ff0d0d", vdw:1.52, cov:0.66, en:3.44, val:2 },
+  F:  { symbol:"F",  name:"Fluorine",   mass:18.998, color:"#90e050", vdw:1.47, cov:0.57, en:3.98, val:1 },
+  P:  { symbol:"P",  name:"Phosphorus", mass:30.974, color:"#ff8000", vdw:1.80, cov:1.07, en:2.19, val:3 },
+  S:  { symbol:"S",  name:"Sulfur",     mass:32.060, color:"#ffff30", vdw:1.80, cov:1.05, en:2.58, val:2 },
+  Cl: { symbol:"Cl", name:"Chlorine",   mass:35.450, color:"#1ff01f", vdw:1.75, cov:1.02, en:3.16, val:1 },
+  Br: { symbol:"Br", name:"Bromine",    mass:79.904, color:"#a62929", vdw:1.85, cov:1.20, en:2.96, val:1 },
+  I:  { symbol:"I",  name:"Iodine",     mass:126.90, color:"#940094", vdw:1.98, cov:1.39, en:2.66, val:1 }
+};
+
+function getEl(sym) {
+  const s = String(sym || "X").trim();
+  const key = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  return ELEMENTS[key] || { symbol: key, name: "Unknown", mass: 12.0, color: "#ff1493", vdw: 1.6, cov: 0.77, en: 2.5, val: 1 };
+}
+
+// ==================== FORCE FIELD ====================
+const BOND_R0 = {
+  "C-C_1": 1.54, "C-C_2": 1.34, "C-C_3": 1.20,
+  "C-H_1": 1.09, "H-O_1": 0.96, "H-N_1": 1.01,
+  "C-O_1": 1.43, "C-O_2": 1.22,
+  "C-N_1": 1.47, "C-N_2": 1.28, "C-N_3": 1.16,
+  "N-O_1": 1.40, "N-O_2": 1.21,
+  "O-O_1": 1.48, "O-O_2": 1.28,
+  "H-H_1": 0.74
+};
+
+function getBondR0(elA, elB, order) {
+  const pair = [elA, elB].sort().join("-");
+  const key = `${pair}_${order}`;
+  if (BOND_R0[key] !== undefined) return BOND_R0[key];
+  const base = getEl(elA).cov + getEl(elB).cov;
+  if (order >= 3) return base * 0.78;
+  if (order >= 2) return base * 0.87;
+  return base;
+}
+
+function buildTopology(mol) {
+  const n = mol.atoms.length;
+  const adj = Array.from({ length: n }, () => []);
+  for (const [i, j, order] of mol.bonds) {
+    if (i < n && j < n && i !== j) {
+      adj[i].push({ nbr: j, order });
+      adj[j].push({ nbr: i, order });
+    }
+  }
+
+  const hybrid = new Array(n).fill("sp3");
+  const idealAngle = new Array(n).fill(109.5 * Math.PI / 180);
+  const shapes = new Array(n).fill("Terminal");
+
+  for (let i = 0; i < n; i++) {
+    const el = mol.atoms[i].el;
+    const nbrs = adj[i];
+    const hasTriple = nbrs.some(b => b.order >= 3);
+    const doubleCount = nbrs.filter(b => b.order === 2).length;
+
+    if (nbrs.length <= 1) {
+      hybrid[i] = doubleCount ? "sp2" : hasTriple ? "sp" : "—";
+      shapes[i] = "Terminal";
+      idealAngle[i] = Math.PI;
+    } else if (hasTriple || doubleCount >= 2) {
+      hybrid[i] = "sp";
+      shapes[i] = "Linear";
+      idealAngle[i] = Math.PI;
+    } else if (el === "O" && nbrs.length === 2 && doubleCount === 1) {
+      // Ozone central O
+      hybrid[i] = "sp2";
+      shapes[i] = "Bent";
+      idealAngle[i] = 117.0 * Math.PI / 180;
+    } else if (doubleCount === 1) {
+      hybrid[i] = "sp2";
+      shapes[i] = nbrs.length === 2 ? "Bent" : "Trigonal Planar";
+      idealAngle[i] = 120.0 * Math.PI / 180;
+    } else if (el === "O" && nbrs.length === 2) {
+      hybrid[i] = "sp3";
+      shapes[i] = "Bent";
+      const bothH = nbrs.every(b => mol.atoms[b.nbr].el === "H");
+      idealAngle[i] = (bothH ? 104.5 : 108.5) * Math.PI / 180;
+    } else if (el === "N" && nbrs.length === 3) {
+      hybrid[i] = "sp3";
+      shapes[i] = "Trigonal Pyramidal";
+      idealAngle[i] = 107.0 * Math.PI / 180;
+    } else {
+      hybrid[i] = "sp3";
+      shapes[i] = nbrs.length === 4 ? "Tetrahedral" : nbrs.length === 3 ? "Pyramidal" : "Bent";
+      idealAngle[i] = 109.5 * Math.PI / 180;
+    }
+  }
+
+  const bonds = mol.bonds.map(([i, j, order]) => ({
+    i, j, order,
+    r0: getBondR0(mol.atoms[i].el, mol.atoms[j].el, order)
+  }));
+
+  const angles = [];
+  for (let j = 0; j < n; j++) {
+    const nbrs = adj[j];
+    for (let a = 0; a < nbrs.length; a++) {
+      for (let b = a + 1; b < nbrs.length; b++) {
+        angles.push({ i: nbrs[a].nbr, j, k: nbrs[b].nbr, theta0: idealAngle[j] });
+      }
+    }
+  }
+
+  const sp2Planes = [];
+  for (let i = 0; i < n; i++) {
+    if (hybrid[i] === "sp2" && adj[i].length === 3) {
+      sp2Planes.push({ center: i, a: adj[i][0].nbr, b: adj[i][1].nbr, c: adj[i][2].nbr });
+    }
+  }
+
+  const doubleTorsions = [];
+  const singleTorsions = [];
+  for (const [i, j, order] of mol.bonds) {
+    if (order === 2 && adj[i].length >= 2 && adj[j].length >= 2) {
+      for (const ni of adj[i]) if (ni.nbr !== j)
+        for (const nj of adj[j]) if (nj.nbr !== i)
+          doubleTorsions.push([ni.nbr, i, j, nj.nbr]);
+    } else if (order === 1 && adj[i].length >= 2 && adj[j].length >= 2 && hybrid[i] === "sp3" && hybrid[j] === "sp3") {
+      for (const ni of adj[i]) if (ni.nbr !== j)
+        for (const nj of adj[j]) if (nj.nbr !== i)
+          singleTorsions.push([ni.nbr, i, j, nj.nbr]);
+    }
+  }
+
+  const excluded = new Set();
+  for (let i = 0; i < n; i++) {
+    for (const a of adj[i]) {
+      excluded.add(i < a.nbr ? `${i}-${a.nbr}` : `${a.nbr}-${i}`);
+      for (const b of adj[a.nbr]) if (b.nbr !== i)
+        excluded.add(i < b.nbr ? `${i}-${b.nbr}` : `${b.nbr}-${i}`);
+    }
+  }
+
+  const nonBonded = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (!excluded.has(`${i}-${j}`)) {
+        const sigma = 0.78 * (getEl(mol.atoms[i].el).vdw + getEl(mol.atoms[j].el).vdw);
+        nonBonded.push({ i, j, sigma });
+      }
+    }
+  }
+
+  return { adj, hybrid, idealAngle, shapes, bonds, angles, sp2Planes, doubleTorsions, singleTorsions, nonBonded };
+}
+
+function computeEnergyAndForces(atoms, topo, forces) {
+  if (forces) forces.fill(0);
+  let eStretch = 0, eBend = 0, eTorsion = 0, eNb = 0;
+
+  const kBond = 420.0, kAngle = 65.0, kOop = 90.0, kTor2 = 22.0, kTor3 = 0.45, epsLJ = 0.25;
+
+  // 1. Bond stretch
+  for (const b of topo.bonds) {
+    const a1 = atoms[b.i], a2 = atoms[b.j];
+    const dx = a2.x - a1.x, dy = a2.y - a1.y, dz = a2.z - a1.z;
+    const r = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+    const diff = r - b.r0;
+    eStretch += 0.5 * kBond * diff * diff;
+    if (forces) {
+      const fMag = (kBond * diff) / r;
+      const fx = fMag * dx, fy = fMag * dy, fz = fMag * dz;
+      forces[b.i * 3] += fx; forces[b.i * 3 + 1] += fy; forces[b.i * 3 + 2] += fz;
+      forces[b.j * 3] -= fx; forces[b.j * 3 + 1] -= fy; forces[b.j * 3 + 2] -= fz;
+    }
+  }
+
+  // 2. Angle bend
+  for (const ang of topo.angles) {
+    const ai = atoms[ang.i], aj = atoms[ang.j], ak = atoms[ang.k];
+    const v1x = ai.x - aj.x, v1y = ai.y - aj.y, v1z = ai.z - aj.z;
+    const v2x = ak.x - aj.x, v2y = ak.y - aj.y, v2z = ak.z - aj.z;
+    const r1 = Math.sqrt(v1x * v1x + v1y * v1y + v1z * v1z) || 1e-6;
+    const r2 = Math.sqrt(v2x * v2x + v2y * v2y + v2z * v2z) || 1e-6;
+    const cosT = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y + v1z * v2z) / (r1 * r2)));
+
+    if (ang.theta0 > Math.PI - 0.02) {
+      eBend += kAngle * (1 + cosT);
+      if (forces) {
+        const invR1R2 = 1 / (r1 * r2), invR1Sq = 1 / (r1 * r1), invR2Sq = 1 / (r2 * r2);
+        const dC1x = v2x * invR1R2 - cosT * v1x * invR1Sq, dC1y = v2y * invR1R2 - cosT * v1y * invR1Sq, dC1z = v2z * invR1R2 - cosT * v1z * invR1Sq;
+        const dC2x = v1x * invR1R2 - cosT * v2x * invR2Sq, dC2y = v1y * invR1R2 - cosT * v2y * invR2Sq, dC2z = v1z * invR1R2 - cosT * v2z * invR2Sq;
+        const fix = -kAngle * dC1x, fiy = -kAngle * dC1y, fiz = -kAngle * dC1z;
+        const fkx = -kAngle * dC2x, fky = -kAngle * dC2y, fkz = -kAngle * dC2z;
+        forces[ang.i * 3] += fix; forces[ang.i * 3 + 1] += fiy; forces[ang.i * 3 + 2] += fiz;
+        forces[ang.k * 3] += fkx; forces[ang.k * 3 + 1] += fky; forces[ang.k * 3 + 2] += fkz;
+        forces[ang.j * 3] -= (fix + fkx); forces[ang.j * 3 + 1] -= (fiy + fky); forces[ang.j * 3 + 2] -= (fiz + fkz);
+      }
+    } else {
+      const theta = Math.acos(cosT);
+      const diff = theta - ang.theta0;
+      eBend += 0.5 * kAngle * diff * diff;
+      if (forces) {
+        const sinT = Math.max(Math.sqrt(Math.max(0, 1 - cosT * cosT)), 1e-4);
+        const dE = (-kAngle * diff) / sinT;
+        const invR1R2 = 1 / (r1 * r2), invR1Sq = 1 / (r1 * r1), invR2Sq = 1 / (r2 * r2);
+        const dC1x = v2x * invR1R2 - cosT * v1x * invR1Sq, dC1y = v2y * invR1R2 - cosT * v1y * invR1Sq, dC1z = v2z * invR1R2 - cosT * v1z * invR1Sq;
+        const dC2x = v1x * invR1R2 - cosT * v2x * invR2Sq, dC2y = v1y * invR1R2 - cosT * v2y * invR2Sq, dC2z = v1z * invR1R2 - cosT * v2z * invR2Sq;
+        const fix = -dE * dC1x, fiy = -dE * dC1y, fiz = -dE * dC1z;
+        const fkx = -dE * dC2x, fky = -dE * dC2y, fkz = -dE * dC2z;
+        forces[ang.i * 3] += fix; forces[ang.i * 3 + 1] += fiy; forces[ang.i * 3 + 2] += fiz;
+        forces[ang.k * 3] += fkx; forces[ang.k * 3 + 1] += fky; forces[ang.k * 3 + 2] += fkz;
+        forces[ang.j * 3] -= (fix + fkx); forces[ang.j * 3 + 1] -= (fiy + fky); forces[ang.j * 3 + 2] -= (fiz + fkz);
+      }
+    }
+  }
+
+  // 3. Planarity (sp2 out-of-plane) + Double/Single torsions
+  for (const p of topo.sp2Planes) {
+    const ac = atoms[p.center], aa = atoms[p.a], ab = atoms[p.b], ad = atoms[p.c];
+    const ux = ab.x - aa.x, uy = ab.y - aa.y, uz = ab.z - aa.z;
+    const vx = ad.x - aa.x, vy = ad.y - aa.y, vz = ad.z - aa.z;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1e-6;
+    const hx = nx / nLen, hy = ny / nLen, hz = nz / nLen;
+    const d = (ac.x - aa.x) * hx + (ac.y - aa.y) * hy + (ac.z - aa.z) * hz;
+    eTorsion += 0.5 * kOop * d * d;
+    if (forces) {
+      const f = kOop * d, f3 = f / 3;
+      forces[p.center * 3] -= f * hx; forces[p.center * 3 + 1] -= f * hy; forces[p.center * 3 + 2] -= f * hz;
+      forces[p.a * 3] += f3 * hx; forces[p.a * 3 + 1] += f3 * hy; forces[p.a * 3 + 2] += f3 * hz;
+      forces[p.b * 3] += f3 * hx; forces[p.b * 3 + 1] += f3 * hy; forces[p.b * 3 + 2] += f3 * hz;
+      forces[p.c * 3] += f3 * hx; forces[p.c * 3 + 1] += f3 * hy; forces[p.c * 3 + 2] += f3 * hz;
+    }
+  }
+
+  const addTorsion = (list, kVal, mult, sign) => {
+    for (const [i, j, k, l] of list) {
+      const phi = calcDihedralRad(atoms[i], atoms[j], atoms[k], atoms[l]);
+      eTorsion += kVal * (1 + sign * Math.cos(mult * phi));
+      if (forces) {
+        const eps = 1e-4;
+        for (const idx of [i, j, k, l]) {
+          for (let c = 0; c < 3; c++) {
+            const ax = c === 0 ? "x" : c === 1 ? "y" : "z";
+            const orig = atoms[idx][ax];
+            atoms[idx][ax] = orig + eps;
+            const ep = kVal * (1 + sign * Math.cos(mult * calcDihedralRad(atoms[i], atoms[j], atoms[k], atoms[l])));
+            atoms[idx][ax] = orig - eps;
+            const em = kVal * (1 + sign * Math.cos(mult * calcDihedralRad(atoms[i], atoms[j], atoms[k], atoms[l])));
+            atoms[idx][ax] = orig;
+            forces[idx * 3 + c] -= (ep - em) / (2 * eps);
+          }
+        }
+      }
+    }
+  };
+  addTorsion(topo.doubleTorsions, kTor2, 2, -1);
+  addTorsion(topo.singleTorsions, kTor3, 3, 1);
+
+  // 4. Non-bonded Lennard-Jones repulsion (soft-capped for stability)
+  for (const nb of topo.nonBonded) {
+    const a1 = atoms[nb.i], a2 = atoms[nb.j];
+    const dx = a2.x - a1.x, dy = a2.y - a1.y, dz = a2.z - a1.z;
+    const r = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 0.75);
+    const sr = nb.sigma / r;
+    const sr6 = sr * sr * sr * sr * sr * sr;
+    const sr12 = sr6 * sr6;
+    eNb += 4 * epsLJ * (sr12 - sr6 + 0.25) * (r < nb.sigma * 1.122 ? 1 : 0);
+    if (forces && r < nb.sigma * 1.122) {
+      const fMag = -24 * epsLJ * (2 * sr12 - sr6) / (r * r);
+      const fx = fMag * dx, fy = fMag * dy, fz = fMag * dz;
+      forces[nb.i * 3] += fx; forces[nb.i * 3 + 1] += fy; forces[nb.i * 3 + 2] += fz;
+      forces[nb.j * 3] -= fx; forces[nb.j * 3 + 1] -= fy; forces[nb.j * 3 + 2] -= fz;
+    }
+  }
+
+  return { total: eStretch + eBend + eTorsion + eNb, stretch: eStretch, bend: eBend, torsion: eTorsion, nonBonded: eNb };
+}
+
+// ==================== OPTIMIZERS ====================
+const optState = {
+  running: false, paused: false, converged: false,
+  iter: 0, maxIter: 500, forceTol: 0.04,
+  energy: 0, decomp: { stretch: 0, bend: 0, torsion: 0, nonBonded: 0 }, maxForce: 0,
+  history: [], rafId: null,
+  // Algorithm internals
+  sdStep: 0.0015,
+  cgDir: null, cgPrevGrad: null,
+  fireVel: null, fireDt: 0.012, fireAlpha: 0.1, firePosSteps: 0
+};
+
+function resetOptAlgoState(n) {
+  optState.sdStep = 0.0015;
+  optState.cgDir = new Float64Array(n * 3);
+  optState.cgPrevGrad = null;
+  optState.fireVel = new Float64Array(n * 3);
+  optState.fireDt = 0.012;
+  optState.fireAlpha = 0.1;
+  optState.firePosSteps = 0;
+}
+
+function runOneOptimizerStep(atoms, topo, algo, state) {
+  const n = atoms.length;
+  if (n === 0) return false;
+  const forces = new Float64Array(n * 3);
+  const res = computeEnergyAndForces(atoms, topo, forces);
+
+  let maxF = 0;
+  for (let i = 0; i < forces.length; i++) maxF = Math.max(maxF, Math.abs(forces[i]));
+
+  state.energy = res.total;
+  state.decomp = res;
+  state.maxForce = maxF;
+  if (state.iter === 0 && state.history.length === 0) state.history.push(res.total);
+
+  if (maxF < state.forceTol || state.iter >= state.maxIter) {
+    state.converged = maxF < state.forceTol;
+    return false;
+  }
+
+  const clampMove = (dx, dy, dz, maxD = 0.12) => {
+    const d = Math.hypot(dx, dy, dz);
+    if (d > maxD) { const s = maxD / d; return [dx * s, dy * s, dz * s]; }
+    return [dx, dy, dz];
+  };
+
+  if (algo === "sd") {
+    const saved = atoms.map(a => ({ x: a.x, y: a.y, z: a.z }));
+    let step = state.sdStep;
+    for (let t = 0; t < 8; t++) {
+      for (let i = 0; i < n; i++) {
+        const [dx, dy, dz] = clampMove(step * forces[i * 3], step * forces[i * 3 + 1], step * forces[i * 3 + 2]);
+        atoms[i].x = saved[i].x + dx; atoms[i].y = saved[i].y + dy; atoms[i].z = saved[i].z + dz;
+      }
+      const next = computeEnergyAndForces(atoms, topo, null);
+      if (next.total <= res.total + 1e-6) {
+        state.energy = next.total; state.decomp = next; state.sdStep = Math.min(step * 1.15, 0.012);
+        break;
+      }
+      step *= 0.5;
+      if (t === 7) {
+        for (let i = 0; i < n; i++) { atoms[i].x = saved[i].x; atoms[i].y = saved[i].y; atoms[i].z = saved[i].z; }
+        state.sdStep = Math.max(step, 1e-6);
+      }
+    }
+  } else if (algo === "cg") {
+    if (!state.cgPrevGrad) {
+      state.cgDir = Float64Array.from(forces);
+    } else {
+      let num = 0, den = 0;
+      for (let i = 0; i < n * 3; i++) {
+        num += forces[i] * (forces[i] - state.cgPrevGrad[i]);
+        den += state.cgPrevGrad[i] * state.cgPrevGrad[i];
+      }
+      const beta = den > 1e-12 ? Math.max(0, num / den) : 0;
+      let dot = 0;
+      for (let i = 0; i < n * 3; i++) {
+        state.cgDir[i] = forces[i] + beta * state.cgDir[i];
+        dot += state.cgDir[i] * forces[i];
+      }
+      if (dot <= 0) state.cgDir = Float64Array.from(forces);
+    }
+    state.cgPrevGrad = Float64Array.from(forces);
+
+    const saved = atoms.map(a => ({ x: a.x, y: a.y, z: a.z }));
+    let step = state.sdStep;
+    for (let t = 0; t < 8; t++) {
+      for (let i = 0; i < n; i++) {
+        const [dx, dy, dz] = clampMove(step * state.cgDir[i * 3], step * state.cgDir[i * 3 + 1], step * state.cgDir[i * 3 + 2]);
+        atoms[i].x = saved[i].x + dx; atoms[i].y = saved[i].y + dy; atoms[i].z = saved[i].z + dz;
+      }
+      const next = computeEnergyAndForces(atoms, topo, null);
+      if (next.total <= res.total + 1e-6) {
+        state.energy = next.total; state.decomp = next; state.sdStep = Math.min(step * 1.15, 0.015);
+        break;
+      }
+      step *= 0.5;
+      if (t === 7) {
+        for (let i = 0; i < n; i++) { atoms[i].x = saved[i].x; atoms[i].y = saved[i].y; atoms[i].z = saved[i].z; }
+        state.cgPrevGrad = null;
+      }
+    }
+  } else {
+    // FIRE (Fast Inertial Relaxation Engine)
+    const v = state.fireVel;
+    let P = 0, vNorm = 0, fNorm = 0;
+    for (let i = 0; i < n * 3; i++) {
+      v[i] += forces[i] * state.fireDt;
+      P += v[i] * forces[i];
+      vNorm += v[i] * v[i];
+      fNorm += forces[i] * forces[i];
+    }
+    vNorm = Math.sqrt(vNorm); fNorm = Math.sqrt(fNorm) || 1e-12;
+    for (let i = 0; i < n * 3; i++) {
+      v[i] = (1 - state.fireAlpha) * v[i] + state.fireAlpha * (vNorm / fNorm) * forces[i];
+    }
+    if (P > 0) {
+      state.firePosSteps++;
+      if (state.firePosSteps > 4) {
+        state.fireDt = Math.min(state.fireDt * 1.08, 0.035);
+        state.fireAlpha *= 0.99;
+      }
+    } else {
+      state.firePosSteps = 0;
+      state.fireDt = Math.max(state.fireDt * 0.5, 0.002);
+      state.fireAlpha = 0.1;
+      v.fill(0);
+    }
+    for (let i = 0; i < n; i++) {
+      const [dx, dy, dz] = clampMove(v[i * 3] * state.fireDt, v[i * 3 + 1] * state.fireDt, v[i * 3 + 2] * state.fireDt);
+      atoms[i].x += dx; atoms[i].y += dy; atoms[i].z += dz;
+    }
+    const next = computeEnergyAndForces(atoms, topo, null);
+    state.energy = next.total; state.decomp = next;
+  }
+
+  state.iter++;
+  state.history.push(state.energy);
+  return true;
+}
+
+function optimizerLoop() {
+  if (!optState.running) { updateOptimizerUI(); return; }
+  const algo = document.getElementById("algo-select").value;
+  const speed = Number(document.getElementById("speed-slider").value) || 5;
+  let keep = true;
+  for (let s = 0; s < speed; s++) {
+    keep = runOneOptimizerStep(currentMol.atoms, currentTopo, algo, optState);
+    if (!keep) break;
+  }
+  syncSceneFromMol();
+  updateAllPanels();
+  if (keep && optState.running) {
+    optState.rafId = requestAnimationFrame(optimizerLoop);
+  } else {
+    optState.running = false;
+    updateOptimizerUI();
+  }
+}
+
+// ==================== ANALYSIS ====================
+function calcDistance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
+
+function calcAngleDeg(a, b, c) {
+  const v1x = a.x - b.x, v1y = a.y - b.y, v1z = a.z - b.z;
+  const v2x = c.x - b.x, v2y = c.y - b.y, v2z = c.z - b.z;
+  const r1 = Math.hypot(v1x, v1y, v1z) || 1e-6, r2 = Math.hypot(v2x, v2y, v2z) || 1e-6;
+  return Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y + v1z * v2z) / (r1 * r2)))) * 180 / Math.PI;
+}
+
+function calcDihedralRad(a, b, c, d) {
+  const b1x = b.x - a.x, b1y = b.y - a.y, b1z = b.z - a.z;
+  const b2x = c.x - b.x, b2y = c.y - b.y, b2z = c.z - b.z;
+  const b3x = d.x - c.x, b3y = d.y - c.y, b3z = d.z - c.z;
+  const n1x = b1y * b2z - b1z * b2y, n1y = b1z * b2x - b1x * b2z, n1z = b1x * b2y - b1y * b2x;
+  const n2x = b2y * b3z - b2z * b3y, n2y = b2z * b3x - b2x * b3z, n2z = b2x * b3y - b2y * b3x;
+  const b2Len = Math.hypot(b2x, b2y, b2z) || 1e-6;
+  const m1x = (n1y * b2z - n1z * b2y) / b2Len, m1y = (n1z * b2x - n1x * b2z) / b2Len, m1z = (n1x * b2y - n1y * b2x) / b2Len;
+  return Math.atan2(m1x * n2x + m1y * n2y + m1z * n2z, n1x * n2x + n1y * n2y + n1z * n2z);
+}
+
+// Partial charges (electronegativity-equalization style over bonded pairs)
+function computePartialCharges(mol) {
+  const n = mol.atoms.length;
+  const charges = new Array(n).fill(0);
+  for (const [i, j, order] of mol.bonds) {
+    const enI = getEl(mol.atoms[i].el).en;
+    const enJ = getEl(mol.atoms[j].el).en;
+    const dq = 0.24 * (enJ - enI) * (order >= 2 ? 1.15 : 1.0);
+    charges[i] += dq;
+    charges[j] -= dq;
+  }
+  return charges;
+}
+
+// Dipole moment in Debye (1 e·Å = 4.8032 D)
+function computeDipole(mol, charges) {
+  let dx = 0, dy = 0, dz = 0;
+  for (let i = 0; i < mol.atoms.length; i++) {
+    dx += charges[i] * mol.atoms[i].x;
+    dy += charges[i] * mol.atoms[i].y;
+    dz += charges[i] * mol.atoms[i].z;
+  }
+  const scale = 4.8032;
+  dx *= scale; dy *= scale; dz *= scale;
+  return { x: dx, y: dy, z: dz, mag: Math.hypot(dx, dy, dz) };
+}
+
+// Rotatable bonds (single bonds where both endpoints have degree >= 2 and not in 3-6 ring)
+function findRotatableBonds(mol, topo) {
+  const res = [];
+  for (const b of topo.bonds) {
+    if (b.order !== 1) continue;
+    if (topo.adj[b.i].length < 2 || topo.adj[b.j].length < 2) continue;
+    // BFS from b.i without edge (b.i, b.j) to check if cyclic
+    const visited = new Set([b.i]);
+    const queue = [b.i];
+    let cyclic = false;
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      for (const nb of topo.adj[curr]) {
+        if ((curr === b.i && nb.nbr === b.j) || (curr === b.j && nb.nbr === b.i)) continue;
+        if (nb.nbr === b.j) { cyclic = true; break; }
+        if (!visited.has(nb.nbr)) { visited.add(nb.nbr); queue.push(nb.nbr); }
+      }
+      if (cyclic) break;
+    }
+    if (!cyclic) {
+      const aRef = topo.adj[b.i].find(x => x.nbr !== b.j).nbr;
+      const dRef = topo.adj[b.j].find(x => x.nbr !== b.i).nbr;
+      res.push({ i: b.i, j: b.j, aRef, dRef, downstream: getDownstreamAtoms(b.i, b.j, topo.adj) });
+    }
+  }
+  return res;
+}
+
+function getDownstreamAtoms(rootExclude, startNode, adj) {
+  const set = new Set([startNode]);
+  const q = [startNode];
+  while (q.length > 0) {
+    const c = q.shift();
+    for (const nb of adj[c]) {
+      if (nb.nbr === rootExclude) continue;
+      if (!set.has(nb.nbr)) { set.add(nb.nbr); q.push(nb.nbr); }
+    }
+  }
+  set.delete(startNode);
+  return Array.from(set);
+}
+
+function rotateFragmentAroundBond(atoms, rotBond, targetDeg) {
+  const curRad = calcDihedralRad(atoms[rotBond.aRef], atoms[rotBond.i], atoms[rotBond.j], atoms[rotBond.dRef]);
+  const delta = (targetDeg * Math.PI / 180) - curRad;
+  const p1 = new THREE.Vector3(atoms[rotBond.i].x, atoms[rotBond.i].y, atoms[rotBond.i].z);
+  const p2 = new THREE.Vector3(atoms[rotBond.j].x, atoms[rotBond.j].y, atoms[rotBond.j].z);
+  const axis = p2.clone().sub(p1).normalize();
+  const q = new THREE.Quaternion().setFromAxisAngle(axis, delta);
+  for (const idx of rotBond.downstream) {
+    const v = new THREE.Vector3(atoms[idx].x, atoms[idx].y, atoms[idx].z).sub(p1).applyQuaternion(q).add(p1);
+    atoms[idx].x = v.x; atoms[idx].y = v.y; atoms[idx].z = v.z;
+  }
+}
+
+// Numerical Hessian + Jacobi Eigensolver for Vibrational Modes
+function computeVibrationalModes(mol, topo) {
+  const n = mol.atoms.length;
+  const dim = n * 3;
+  const H = Array.from({ length: dim }, () => new Float64Array(dim));
+  const eps = 0.005;
+  const atoms = mol.atoms.map(a => ({ ...a }));
+  const fp = new Float64Array(dim), fm = new Float64Array(dim);
+
+  for (let col = 0; col < dim; col++) {
+    const idx = Math.floor(col / 3);
+    const ax = col % 3 === 0 ? "x" : col % 3 === 1 ? "y" : "z";
+    const orig = atoms[idx][ax];
+    atoms[idx][ax] = orig + eps;
+    computeEnergyAndForces(atoms, topo, fp);
+    atoms[idx][ax] = orig - eps;
+    computeEnergyAndForces(atoms, topo, fm);
+    atoms[idx][ax] = orig;
+    const mCol = Math.sqrt(getEl(atoms[idx].el).mass);
+    for (let row = 0; row < dim; row++) {
+      const mRow = Math.sqrt(getEl(atoms[Math.floor(row / 3)].el).mass);
+      // Force = -grad, so d^2E/dx_row dx_col = -(fp - fm)/(2*eps)
+      H[row][col] = -(fp[row] - fm[row]) / (2 * eps * mRow * mCol);
+    }
+  }
+  // Symmetrize
+  for (let i = 0; i < dim; i++)
+    for (let j = i + 1; j < dim; j++) {
+      const avg = 0.5 * (H[i][j] + H[j][i]);
+      H[i][j] = avg; H[j][i] = avg;
+    }
+
+  // Jacobi eigenvalue algorithm
+  const V = Array.from({ length: dim }, (_, i) => {
+    const r = new Float64Array(dim); r[i] = 1; return r;
+  });
+  for (let iter = 0; iter < 60 * dim; iter++) {
+    let p = 0, q = 1, maxOff = 0;
+    for (let i = 0; i < dim; i++)
+      for (let j = i + 1; j < dim; j++)
+        if (Math.abs(H[i][j]) > maxOff) { maxOff = Math.abs(H[i][j]); p = i; q = j; }
+    if (maxOff < 1e-6) break;
+    const app = H[p][p], aqq = H[q][q], apq = H[p][q];
+    const phi = 0.5 * Math.atan2(2 * apq, aqq - app);
+    const c = Math.cos(phi), s = Math.sin(phi);
+    for (let k = 0; k < dim; k++) {
+      if (k !== p && k !== q) {
+        const hkp = H[k][p], hkq = H[k][q];
+        H[k][p] = H[p][k] = c * hkp - s * hkq;
+        H[k][q] = H[q][k] = s * hkp + c * hkq;
+      }
+    }
+    H[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+    H[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+    H[p][q] = H[q][p] = 0;
+    for (let k = 0; k < dim; k++) {
+      const vkp = V[k][p], vkq = V[k][q];
+      V[k][p] = c * vkp - s * vkq;
+      V[k][q] = s * vkp + c * vkq;
+    }
+  }
+
+  // Extract modes above translational/rotational noise
+  const modes = [];
+  for (let k = 0; k < dim; k++) {
+    const eig = H[k][k];
+    if (eig > 0.8) {
+      const freq = Math.sqrt(eig) * 108.5; // empirical cm^-1 scale
+      const vec = new Float64Array(dim);
+      for (let i = 0; i < dim; i++) {
+        const m = Math.sqrt(getEl(mol.atoms[Math.floor(i / 3)].el).mass);
+        vec[i] = V[i][k] / m;
+      }
+      modes.push({ freq, vec });
+    }
+  }
+  modes.sort((a, b) => a.freq - b.freq);
+  return modes;
+}
+
+// ==================== RENDERER ====================
+const canvas = document.getElementById("mol-canvas");
+const viewportWrap = document.getElementById("viewport-wrap");
+const labelsLayer = document.getElementById("labels-layer");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0f14);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+camera.position.set(0, 1.5, 7);
+
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222933, 0.82));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+keyLight.position.set(8, 12, 10);
+scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0x88b0ff, 0.4);
+fillLight.position.set(-8, -6, -8);
+scene.add(fillLight);
+
+const molGroup = new THREE.Group();
+const ghostGroup = new THREE.Group();
+scene.add(molGroup);
+scene.add(ghostGroup);
+
+let dipoleArrow = null;
+let atomMeshes = [];
+let labelEls = [];
+let displayStyle = "ball-stick";
+let showLabels = false, showGhost = false, colorByCharge = false, showDipole = true;
+let selectedIndices = [];
+let vibAnim = { active: false, mode: null, phase: 0, baseAtoms: null };
+let mdState = { active: false, vel: null, dt: 0.004 };
+
+const sphereGeom = new THREE.SphereGeometry(1, 24, 18);
+const cylGeom = new THREE.CylinderGeometry(1, 1, 1, 12, 1);
+const UP_VEC = new THREE.Vector3(0, 1, 0);
+
+function resizeRenderer() {
+  const w = viewportWrap.clientWidth || 600, h = viewportWrap.clientHeight || 400;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+new ResizeObserver(resizeRenderer).observe(viewportWrap);
+resizeRenderer();
+
+function clearGroup(g) {
+  while (g.children.length > 0) {
+    const o = g.children[0];
+    g.remove(o);
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
+  }
+}
+
+function chargeToColor(q) {
+  const t = Math.max(-1, Math.min(1, q / 0.45));
+  const c = new THREE.Color();
+  if (t < 0) c.setRGB(1, 1 + t * 0.85, 1 + t * 0.85); // red for negative
+  else c.setRGB(1 - t * 0.85, 1 - t * 0.55, 1);       // blue for positive
+  return c;
+}
+
+function buildSceneObjects() {
+  clearGroup(molGroup);
+  clearGroup(ghostGroup);
+  if (dipoleArrow) { scene.remove(dipoleArrow); dipoleArrow = null; }
+  atomMeshes = []; labelsLayer.innerHTML = ""; labelEls = [];
+  if (!currentMol) return;
+
+  for (let i = 0; i < currentMol.atoms.length; i++) {
+    const el = getEl(currentMol.atoms[i].el);
+    const mat = new THREE.MeshStandardMaterial({ color: el.color, roughness: 0.35, metalness: 0.1 });
+    const mesh = new THREE.Mesh(sphereGeom, mat);
+    mesh.userData = { atomIndex: i };
+    molGroup.add(mesh);
+    atomMeshes.push(mesh);
+
+    const lbl = document.createElement("div");
+    lbl.className = "atom-label";
+    lbl.textContent = `${el.symbol}${i + 1}`;
+    lbl.style.display = "none";
+    labelsLayer.appendChild(lbl);
+    labelEls.push(lbl);
+  }
+
+  buildBondGroup(molGroup, currentMol.atoms, currentMol.bonds, false);
+
+  if (showGhost && initialAtomsSnapshot.length === currentMol.atoms.length) {
+    for (let i = 0; i < initialAtomsSnapshot.length; i++) {
+      const a = initialAtomsSnapshot[i], el = getEl(a.el);
+      const mat = new THREE.MeshStandardMaterial({ color: el.color, transparent: true, opacity: 0.25, depthWrite: false });
+      const mesh = new THREE.Mesh(sphereGeom, mat);
+      mesh.position.set(a.x, a.y, a.z);
+      mesh.scale.setScalar(Math.max(el.cov * 0.42, 0.20));
+      ghostGroup.add(mesh);
+    }
+    buildBondGroup(ghostGroup, initialAtomsSnapshot, currentMol.bonds, true);
+  }
+
+  syncSceneFromMol();
+}
+
+function buildBondGroup(targetGroup, atoms, bonds, isGhost) {
+  if (displayStyle === "space-fill" && !isGhost) return;
+  for (let bIdx = 0; bIdx < bonds.length; bIdx++) {
+    const [i, j, order] = bonds[bIdx];
+    const a1 = atoms[i], a2 = atoms[j];
+    if (!a1 || !a2) continue;
+    const p1 = new THREE.Vector3(a1.x, a1.y, a1.z), p2 = new THREE.Vector3(a2.x, a2.y, a2.z);
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    if (len < 1e-5) continue;
+    const orderCount = order >= 3 ? 3 : order >= 2 ? 2 : 1;
+    const radius = isGhost ? 0.05 : displayStyle === "wireframe" ? 0.025 : displayStyle === "sticks" ? (orderCount === 1 ? 0.11 : 0.075) : (orderCount === 1 ? 0.08 : orderCount === 2 ? 0.055 : 0.042);
+    const el1 = getEl(a1.el), el2 = getEl(a2.el);
+
+    for (let k = 0; k < orderCount; k++) {
+      const m1 = new THREE.MeshStandardMaterial({ color: el1.color, roughness: 0.4, transparent: isGhost, opacity: isGhost ? 0.22 : 1, depthWrite: !isGhost });
+      const c1 = new THREE.Mesh(cylGeom, m1);
+      c1.scale.set(radius, len * 0.5, radius);
+      c1.userData = { isBond: true, bondIndex: bIdx, i, j, k, orderCount };
+      targetGroup.add(c1);
+
+      const m2 = new THREE.MeshStandardMaterial({ color: el2.color, roughness: 0.4, transparent: isGhost, opacity: isGhost ? 0.22 : 1, depthWrite: !isGhost });
+      const c2 = new THREE.Mesh(cylGeom, m2);
+      c2.scale.set(radius, len * 0.5, radius);
+      c2.userData = { isBond: true, bondIndex: bIdx, i, j, k, orderCount, secondHalf: true };
+      targetGroup.add(c2);
+    }
+  }
+}
+
+function syncSceneFromMol() {
+  if (!currentMol) return;
+  const atoms = currentMol.atoms;
+  const charges = computePartialCharges(currentMol);
+
+  for (let i = 0; i < atomMeshes.length; i++) {
+    const a = atoms[i], el = getEl(a.el), mesh = atomMeshes[i];
+    mesh.position.set(a.x, a.y, a.z);
+    let r = Math.max(el.cov * 0.42, 0.20);
+    if (displayStyle === "space-fill") r = el.vdw * 0.85;
+    else if (displayStyle === "sticks") r = 0.12;
+    else if (displayStyle === "wireframe") r = 0.04;
+    mesh.scale.setScalar(r);
+
+    if (colorByCharge) mesh.material.color.copy(chargeToColor(charges[i]));
+    else mesh.material.color.set(el.color);
+
+    const isSel = selectedIndices.includes(i);
+    mesh.material.emissive.setHex(isSel ? 0x3b82f6 : 0x000000);
+    mesh.material.emissiveIntensity = isSel ? 0.75 : 0;
+  }
+
+  for (const obj of molGroup.children) {
+    if (!obj.userData || !obj.userData.isBond) continue;
+    const { i, j, k, orderCount, secondHalf } = obj.userData;
+    const a1 = atoms[i], a2 = atoms[j];
+    if (!a1 || !a2) continue;
+    const p1 = new THREE.Vector3(a1.x, a1.y, a1.z), p2 = new THREE.Vector3(a2.x, a2.y, a2.z);
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    if (len < 1e-5) continue;
+    const normDir = dir.clone().divideScalar(len);
+    obj.quaternion.setFromUnitVectors(UP_VEC, normDir);
+
+    const radius = obj.scale.x;
+    let ox = 0, oy = 0, oz = 0;
+    if (orderCount > 1) {
+      const perp = new THREE.Vector3(1, 0, 0);
+      if (Math.abs(normDir.dot(perp)) > 0.9) perp.set(0, 0, 1);
+      perp.crossVectors(normDir, perp).normalize();
+      const offset = (k - (orderCount - 1) / 2) * (radius * 2.5);
+      ox = perp.x * offset; oy = perp.y * offset; oz = perp.z * offset;
+    }
+    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+    obj.position.copy(secondHalf ? mid : p1).add(secondHalf ? p2 : mid).multiplyScalar(0.5);
+    obj.position.x += ox; obj.position.y += oy; obj.position.z += oz;
+    obj.scale.y = len * 0.5;
+  }
+
+  // Dipole arrow
+  if (dipoleArrow) { scene.remove(dipoleArrow); dipoleArrow = null; }
+  const dip = computeDipole(currentMol, charges);
+  if (showDipole && dip.mag > 0.15 && atoms.length > 0) {
+    let cx = 0, cy = 0, cz = 0;
+    for (const a of atoms) { cx += a.x; cy += a.y; cz += a.z; }
+    cx /= atoms.length; cy /= atoms.length; cz /= atoms.length;
+    const dir = new THREE.Vector3(dip.x, dip.y, dip.z).normalize();
+    dipoleArrow = new THREE.ArrowHelper(dir, new THREE.Vector3(cx, cy, cz), Math.min(dip.mag * 0.9, 3.0), 0xffcc00, 0.35, 0.2);
+    scene.add(dipoleArrow);
+  }
+}
+
+function fitCamera() {
+  if (!currentMol || currentMol.atoms.length === 0) return;
+  let sx = 0, sy = 0, sz = 0;
+  for (const a of currentMol.atoms) { sx += a.x; sy += a.y; sz += a.z; }
+  const n = currentMol.atoms.length, cx = sx / n, cy = sy / n, cz = sz / n;
+  let maxR = 1;
+  for (const a of currentMol.atoms) maxR = Math.max(maxR, Math.hypot(a.x - cx, a.y - cy, a.z - cz));
+  const dist = Math.max(maxR * 3.1, 4.5);
+  controls.target.set(cx, cy, cz);
+  camera.position.set(cx, cy + dist * 0.18, cz + dist);
+  camera.lookAt(controls.target);
+  controls.update();
+}
+
+function renderLoop() {
+  requestAnimationFrame(renderLoop);
+  if (vibAnim.active && vibAnim.mode && vibAnim.baseAtoms) {
+    vibAnim.phase += 0.18;
+    const amp = 0.25 * Math.sin(vibAnim.phase);
+    for (let i = 0; i < currentMol.atoms.length; i++) {
+      currentMol.atoms[i].x = vibAnim.baseAtoms[i].x + amp * vibAnim.mode.vec[i * 3];
+      currentMol.atoms[i].y = vibAnim.baseAtoms[i].y + amp * vibAnim.mode.vec[i * 3 + 1];
+      currentMol.atoms[i].z = vibAnim.baseAtoms[i].z + amp * vibAnim.mode.vec[i * 3 + 2];
+    }
+    syncSceneFromMol();
+  }
+  if (mdState.active) stepMD();
+  controls.update();
+  renderer.render(scene, camera);
+  if (showLabels && currentMol) {
+    const w = viewportWrap.clientWidth, h = viewportWrap.clientHeight, v = new THREE.Vector3();
+    for (let i = 0; i < currentMol.atoms.length; i++) {
+      const a = currentMol.atoms[i];
+      v.set(a.x, a.y, a.z).project(camera);
+      if (v.z > 1) labelEls[i].style.display = "none";
+      else {
+        labelEls[i].style.display = "block";
+        labelEls[i].style.left = `${(v.x * 0.5 + 0.5) * w}px`;
+        labelEls[i].style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+      }
+    }
+  } else {
+    for (const l of labelEls) l.style.display = "none";
+  }
+}
+renderLoop();
+
+// ==================== UI ====================
+let currentMolIndex = 0, currentMol = null, currentTopo = null;
+let initialAtomsSnapshot = [], initialBondLengths = [], initialAngles = [];
+let rotatableBonds = [], vibModes = [];
+
+function distortAtoms(atoms, sigma = 0.25) {
+  for (const a of atoms) {
+    a.x += (Math.random() - 0.5) * 2 * sigma;
+    a.y += (Math.random() - 0.5) * 2 * sigma;
+    a.z += (Math.random() - 0.5) * 2 * sigma;
+  }
+}
+
+function computeFormula(atoms) {
+  const counts = {};
+  for (const a of atoms) counts[a.el] = (counts[a.el] || 0) + 1;
+  return Object.keys(counts).sort((a, b) => a === "C" ? -1 : b === "C" ? 1 : a === "H" ? -1 : b === "H" ? 1 : a.localeCompare(b))
+    .map(el => el + (counts[el] > 1 ? counts[el] : "")).join("") || "—";
+}
+
+function loadMoleculeData(rawMol, applyDefaultDistortion = true) {
+  stopAllDynamics();
+  selectedIndices = [];
+
+  currentMol = {
+    name: rawMol.name || "Custom",
+    formula: rawMol.formula || computeFormula(rawMol.atoms),
+    atoms: rawMol.atoms.map(a => ({ el: getEl(a.el).symbol, x: a.x, y: a.y, z: a.z })),
+    bonds: rawMol.bonds.map(b => [b[0], b[1], b[2] || 1])
+  };
+  if (applyDefaultDistortion) distortAtoms(currentMol.atoms, 0.20);
+
+  rebuildMolDerived();
+  captureInitialSnapshot();
+  resetOptimizerState();
+  buildSceneObjects();
+  fitCamera();
+  updateAllPanels();
+}
+
+function rebuildMolDerived() {
+  currentMol.formula = computeFormula(currentMol.atoms);
+  currentTopo = buildTopology(currentMol);
+  rotatableBonds = findRotatableBonds(currentMol, currentTopo);
+  const tSel = document.getElementById("torsion-select");
+  tSel.innerHTML = "";
+  if (rotatableBonds.length === 0) {
+    tSel.innerHTML = `<option value="-1">No rotatable single bonds</option>`;
+  } else {
+    rotatableBonds.forEach((rb, idx) => {
+      const opt = document.createElement("option");
+      opt.value = idx;
+      opt.textContent = `${currentMol.atoms[rb.i].el}${rb.i + 1}-${currentMol.atoms[rb.j].el}${rb.j + 1}`;
+      tSel.appendChild(opt);
+    });
+  }
+}
+
+function captureInitialSnapshot() {
+  initialAtomsSnapshot = currentMol.atoms.map(a => ({ ...a }));
+  initialBondLengths = currentTopo.bonds.map(b => calcDistance(initialAtomsSnapshot[b.i], initialAtomsSnapshot[b.j]));
+  initialAngles = currentTopo.angles.map(ang => calcAngleDeg(initialAtomsSnapshot[ang.i], initialAtomsSnapshot[ang.j], initialAtomsSnapshot[ang.k]));
+}
+
+function resetOptimizerState() {
+  const forces = new Float64Array(currentMol.atoms.length * 3);
+  const res = computeEnergyAndForces(currentMol.atoms, currentTopo, forces);
+  let maxF = 0;
+  for (let i = 0; i < forces.length; i++) maxF = Math.max(maxF, Math.abs(forces[i]));
+  optState.running = false; optState.paused = false; optState.converged = maxF < optState.forceTol;
+  optState.iter = 0; optState.energy = res.total; optState.decomp = res; optState.maxForce = maxF;
+  optState.history = [res.total];
+  resetOptAlgoState(currentMol.atoms.length);
+  updateOptimizerUI();
+}
+
+function stopAllDynamics() {
+  optState.running = false;
+  if (optState.rafId) { cancelAnimationFrame(optState.rafId); optState.rafId = null; }
+  vibAnim.active = false;
+  mdState.active = false;
+  document.getElementById("btn-play-vib").textContent = "Animate";
+  document.getElementById("btn-md-toggle").textContent = "Start MD";
+}
+
+function updateOptimizerUI() {
+  const badge = document.getElementById("opt-badge");
+  const btnOpt = document.getElementById("btn-opt"), btnPause = document.getElementById("btn-pause");
+  if (optState.running) { badge.textContent = "Optimizing"; badge.className = "badge badge-running"; btnOpt.disabled = true; btnPause.disabled = false; }
+  else if (optState.converged) { badge.textContent = "Converged"; badge.className = "badge badge-converged"; btnOpt.disabled = false; btnPause.disabled = true; }
+  else if (optState.paused) { badge.textContent = "Paused"; badge.className = "badge badge-paused"; btnOpt.disabled = false; btnPause.disabled = true; }
+  else { badge.textContent = "Idle"; badge.className = "badge badge-idle"; btnOpt.disabled = false; btnPause.disabled = true; }
+
+  document.getElementById("opt-energy").textContent = optState.energy.toFixed(2);
+  document.getElementById("opt-iter").textContent = `${optState.iter} / ${optState.maxIter}`;
+  document.getElementById("opt-force").textContent = optState.maxForce.toFixed(4);
+  document.getElementById("opt-conv").textContent = optState.converged ? "Yes" : "No";
+}
+
+function drawLineChart(canvasId, seriesList, xLabel, yFormatter) {
+  const c = document.getElementById(canvasId), ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  let minY = Infinity, maxY = -Infinity, maxLen = 1;
+  for (const s of seriesList) {
+    maxLen = Math.max(maxLen, s.data.length);
+    for (const v of s.data) { if (v < minY) minY = v; if (v > maxY) maxY = v; }
+  }
+  if (!isFinite(minY)) return;
+  if (Math.abs(maxY - minY) < 1e-4) maxY = minY + 1;
+
+  const pL = 38, pR = 10, pT = 12, pB = 20, pW = w - pL - pR, pH = h - pT - pB;
+  ctx.strokeStyle = "#222b38"; ctx.lineWidth = 1;
+  for (let g = 0; g <= 2; g++) { const y = pT + (pH * g) / 2; ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(w - pR, y); ctx.stroke(); }
+  ctx.fillStyle = "#8b98a8"; ctx.font = "10px monospace";
+  ctx.fillText(yFormatter(maxY), 3, pT + 6);
+  ctx.fillText(yFormatter(minY), 3, pT + pH);
+  ctx.fillText(xLabel, w - 58, h - 5);
+
+  for (const s of seriesList) {
+    if (s.data.length === 0) continue;
+    ctx.strokeStyle = s.color; ctx.lineWidth = 1.8; ctx.beginPath();
+    for (let i = 0; i < s.data.length; i++) {
+      const x = pL + (s.data.length === 1 ? pW * 0.5 : (i / (maxLen - 1)) * pW);
+      const y = pT + pH - ((s.data[i] - minY) / (maxY - minY)) * pH;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawDecompChart() {
+  const c = document.getElementById("decomp-chart"), ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  const d = optState.decomp;
+  const parts = [
+    { label: "Stretch", val: Math.max(0, d.stretch), color: "#4da6ff" },
+    { label: "Bend", val: Math.max(0, d.bend), color: "#3fb950" },
+    { label: "Torsion", val: Math.max(0, d.torsion), color: "#a371f7" },
+    { label: "LJ", val: Math.max(0, d.nonBonded), color: "#d29922" }
+  ];
+  const sum = parts.reduce((a, p) => a + p.val, 0) || 1;
+  let x = 10, barW = w - 20;
+  for (const p of parts) {
+    const segW = (p.val / sum) * barW;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(x, 14, segW, 24);
+    x += segW;
+  }
+  ctx.font = "10.5px monospace";
+  let lx = 10;
+  for (const p of parts) {
+    ctx.fillStyle = p.color; ctx.fillRect(lx, 50, 8, 8);
+    ctx.fillStyle = "#8b98a8"; ctx.fillText(`${p.label}:${p.val.toFixed(1)}`, lx + 11, 58);
+    lx += 74;
+  }
+}
+
+function updateAllPanels() {
+  if (!currentMol) return;
+  document.getElementById("info-name").textContent = currentMol.name;
+  document.getElementById("info-formula").textContent = currentMol.formula;
+  let mw = 0; for (const a of currentMol.atoms) mw += getEl(a.el).mass;
+  document.getElementById("info-mw").textContent = `${mw.toFixed(2)} g/mol`;
+  document.getElementById("info-counts").textContent = `${currentMol.atoms.length} / ${currentMol.bonds.length}`;
+
+  updateOptimizerUI();
+  drawLineChart("energy-chart", [{ data: optState.history, color: "#4da6ff" }], `Iter ${optState.iter}`, v => v.toFixed(1));
+  drawDecompChart();
+
+  // Bonds & Angles
+  const bBody = document.getElementById("bonds-tbody"); bBody.innerHTML = "";
+  currentTopo.bonds.forEach((b, idx) => {
+    const a1 = currentMol.atoms[b.i], a2 = currentMol.atoms[b.j];
+    const sym = b.order === 3 ? "≡" : b.order === 2 ? "=" : "-";
+    const bef = initialBondLengths[idx] !== undefined ? initialBondLengths[idx].toFixed(3) : "—";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${a1.el}${b.i+1}${sym}${a2.el}${b.j+1}</td><td>${bef}</td><td>${calcDistance(a1,a2).toFixed(3)}</td>`;
+    bBody.appendChild(tr);
+  });
+
+  const aBody = document.getElementById("angles-tbody"); aBody.innerHTML = "";
+  currentTopo.angles.forEach((ang, idx) => {
+    const ai = currentMol.atoms[ang.i], aj = currentMol.atoms[ang.j], ak = currentMol.atoms[ang.k];
+    const bef = initialAngles[idx] !== undefined ? initialAngles[idx].toFixed(1) : "—";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${ai.el}${ang.i+1}-${aj.el}${ang.j+1}-${ak.el}${ang.k+1}</td><td>${bef}</td><td>${calcAngleDeg(ai,aj,ak).toFixed(1)}</td>`;
+    aBody.appendChild(tr);
+  });
+
+  // VSEPR
+  const vBody = document.getElementById("vsepr-tbody"); vBody.innerHTML = "";
+  for (let i = 0; i < currentMol.atoms.length; i++) {
+    if (currentTopo.adj[i].length < 2) continue;
+    const ideal = (currentTopo.idealAngle[i] * 180 / Math.PI).toFixed(1);
+    const firstAng = currentTopo.angles.find(a => a.j === i);
+    const act = firstAng ? calcAngleDeg(currentMol.atoms[firstAng.i], currentMol.atoms[i], currentMol.atoms[firstAng.k]).toFixed(1) : "—";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${currentMol.atoms[i].el}${i+1}</td><td>${currentTopo.hybrid[i]}</td><td>${currentTopo.shapes[i]}</td><td>${ideal}°/${act}°</td>`;
+    vBody.appendChild(tr);
+  }
+
+  // Charges & Dipole
+  const charges = computePartialCharges(currentMol);
+  const dip = computeDipole(currentMol, charges);
+  document.getElementById("dipole-mag").textContent = `${dip.mag.toFixed(2)} D`;
+  document.getElementById("dipole-verdict").textContent = dip.mag > 0.15 ? "Polar" : "Nonpolar";
+  const cBody = document.getElementById("charges-tbody"); cBody.innerHTML = "";
+  currentMol.atoms.forEach((a, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${a.el}${i+1}</td><td>${getEl(a.el).en.toFixed(2)}</td><td>${charges[i] >= 0 ? "+" : ""}${charges[i].toFixed(3)}</td>`;
+    cBody.appendChild(tr);
+  });
+
+  updateMeasurementUI();
+}
+
+function updateMeasurementUI() {
+  const box = document.getElementById("measure-box");
+  if (selectedIndices.length === 0) {
+    box.innerHTML = `<span style="color:var(--text-dim);font-family:var(--font-sans);">Click 2 atoms for distance, 3 for angle, 4 for dihedral.</span>`;
+    return;
+  }
+  const names = selectedIndices.map(i => `${currentMol.atoms[i].el}${i + 1}`).join(" - ");
+  let html = `<div>Selected: ${names}</div>`;
+  if (selectedIndices.length === 2) html += `<div>Distance: <strong>${calcDistance(currentMol.atoms[selectedIndices[0]], currentMol.atoms[selectedIndices[1]]).toFixed(4)} Å</strong></div>`;
+  else if (selectedIndices.length === 3) html += `<div>Angle: <strong>${calcAngleDeg(currentMol.atoms[selectedIndices[0]], currentMol.atoms[selectedIndices[1]], currentMol.atoms[selectedIndices[2]]).toFixed(2)}°</strong></div>`;
+  else if (selectedIndices.length === 4) html += `<div>Dihedral: <strong>${(calcDihedralRad(currentMol.atoms[selectedIndices[0]], currentMol.atoms[selectedIndices[1]], currentMol.atoms[selectedIndices[2]], currentMol.atoms[selectedIndices[3]]) * 180 / Math.PI).toFixed(2)}°</strong></div>`;
+  box.innerHTML = html;
+}
+
+function renderSidebar() {
+  const q = document.getElementById("mol-search").value.trim().toLowerCase();
+  const list = document.getElementById("mol-list"); list.innerHTML = "";
+  MOLECULES.forEach((m, idx) => {
+    if (q && !m.name.toLowerCase().includes(q) && !m.formula.toLowerCase().includes(q)) return;
+    const item = document.createElement("div");
+    item.className = "mol-item" + (idx === currentMolIndex ? " active" : "");
+    item.innerHTML = `<span class="mol-item-name">${m.name}</span><span class="mol-item-formula">${m.formula}</span>`;
+    item.addEventListener("click", () => { currentMolIndex = idx; renderSidebar(); loadMoleculeData(MOLECULES[idx], true); });
+    list.appendChild(item);
+  });
+}
+
+function showError(msg) {
+  const b = document.getElementById("error-banner");
+  b.textContent = msg; b.style.display = "block";
+  clearTimeout(b._t); b._t = setTimeout(() => b.style.display = "none", 4500);
+}
+
+function parseXYZ(text, fileName) {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length < 3) throw new Error("Invalid XYZ: fewer than 3 lines.");
+  const count = parseInt(lines[0].trim(), 10);
+  if (isNaN(count) || count <= 0 || lines.length < count + 2) throw new Error("Invalid XYZ atom count.");
+  const atoms = [];
+  for (let i = 2; i < 2 + count; i++) {
+    const p = lines[i].trim().split(/\s+/);
+    if (p.length < 4) throw new Error(`Malformed atom line ${i + 1}.`);
+    const x = parseFloat(p[1]), y = parseFloat(p[2]), z = parseFloat(p[3]);
+    if (isNaN(x) || isNaN(y) || isNaN(z)) throw new Error(`Bad coordinates on line ${i + 1}.`);
+    atoms.push({ el: getEl(p[0]).symbol, x, y, z });
+  }
+  const bonds = [];
+  for (let i = 0; i < atoms.length; i++)
+    for (let j = i + 1; j < atoms.length; j++) {
+      const d = calcDistance(atoms[i], atoms[j]);
+      if (d > 0.4 && d <= getEl(atoms[i].el).cov + getEl(atoms[j].el).cov + 0.45) bonds.push([i, j, 1]);
+    }
+  return { name: lines[1].trim() || fileName.replace(/\.xyz$/i, ""), formula: computeFormula(atoms), atoms, bonds };
+}
+
+// MD Velocity Verlet
+function stepMD() {
+  const atoms = currentMol.atoms, n = atoms.length;
+  if (n === 0) return;
+  if (!mdState.vel || mdState.vel.length !== n * 3) mdState.vel = new Float64Array(n * 3);
+  const f = new Float64Array(n * 3), dt = mdState.dt;
+  computeEnergyAndForces(atoms, currentTopo, f);
+  for (let i = 0; i < n; i++) {
+    const invM = 1 / getEl(atoms[i].el).mass;
+    for (let c = 0; c < 3; c++) {
+      mdState.vel[i * 3 + c] += 0.5 * f[i * 3 + c] * invM * dt;
+      const ax = c === 0 ? "x" : c === 1 ? "y" : "z";
+      atoms[i][ax] += mdState.vel[i * 3 + c] * dt;
+    }
+  }
+  computeEnergyAndForces(atoms, currentTopo, f);
+  let ke = 0;
+  for (let i = 0; i < n; i++) {
+    const m = getEl(atoms[i].el).mass, invM = 1 / m;
+    for (let c = 0; c < 3; c++) {
+      mdState.vel[i * 3 + c] += 0.5 * f[i * 3 + c] * invM * dt;
+      ke += 0.5 * m * mdState.vel[i * 3 + c] * mdState.vel[i * 3 + c];
+    }
+  }
+  const instT = Math.max(0, (ke * 2000) / (3 * n));
+  if (document.getElementById("chk-thermostat").checked) {
+    const targetT = Number(document.getElementById("md-temp").value);
+    const scale = Math.sqrt((targetT + 1) / (instT + 1));
+    const damp = 1 + 0.1 * (scale - 1);
+    for (let i = 0; i < mdState.vel.length; i++) mdState.vel[i] *= damp;
+  }
+  document.getElementById("md-inst-temp").textContent = `${instT.toFixed(0)} K`;
+  document.getElementById("md-ke").textContent = ke.toFixed(2);
+  syncSceneFromMol();
+}
+
+// ==================== EVENTS ====================
+// Tabs
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+  });
+});
+
+document.getElementById("mol-search").addEventListener("input", renderSidebar);
+document.getElementById("style-select").addEventListener("change", e => { displayStyle = e.target.value; buildSceneObjects(); });
+document.getElementById("btn-labels").addEventListener("click", e => { showLabels = !showLabels; e.currentTarget.classList.toggle("btn-active", showLabels); });
+document.getElementById("btn-autorotate").addEventListener("click", e => { controls.autoRotate = !controls.autoRotate; e.currentTarget.classList.toggle("btn-active", controls.autoRotate); });
+document.getElementById("btn-fit").addEventListener("click", fitCamera);
+
+document.getElementById("btn-opt").addEventListener("click", () => {
+  if (optState.running || optState.converged || optState.iter >= optState.maxIter) return;
+  stopAllDynamics();
+  optState.running = true; optState.paused = false;
+  updateOptimizerUI();
+  optState.rafId = requestAnimationFrame(optimizerLoop);
+});
+document.getElementById("btn-pause").addEventListener("click", () => { optState.running = false; optState.paused = true; updateOptimizerUI(); });
+document.getElementById("btn-reset").addEventListener("click", () => {
+  stopAllDynamics();
+  currentMol.atoms = initialAtomsSnapshot.map(a => ({ ...a }));
+  resetOptimizerState(); syncSceneFromMol(); updateAllPanels();
+});
+document.getElementById("btn-distort").addEventListener("click", () => {
+  stopAllDynamics();
+  distortAtoms(currentMol.atoms, 0.30);
+  captureInitialSnapshot(); resetOptimizerState(); buildSceneObjects(); updateAllPanels();
+});
+document.getElementById("speed-slider").addEventListener("input", e => document.getElementById("speed-val").textContent = `${e.target.value}x`);
+document.getElementById("chk-ghost").addEventListener("change", e => { showGhost = e.target.checked; buildSceneObjects(); });
+
+document.getElementById("btn-prev").addEventListener("click", () => { currentMolIndex = (currentMolIndex - 1 + MOLECULES.length) % MOLECULES.length; renderSidebar(); loadMoleculeData(MOLECULES[currentMolIndex], true); });
+document.getElementById("btn-next").addEventListener("click", () => { currentMolIndex = (currentMolIndex + 1) % MOLECULES.length; renderSidebar(); loadMoleculeData(MOLECULES[currentMolIndex], true); });
+document.getElementById("btn-clear-sel").addEventListener("click", () => { selectedIndices = []; syncSceneFromMol(); updateMeasurementUI(); });
+
+// Charges
+document.getElementById("chk-color-charge").addEventListener("change", e => { colorByCharge = e.target.checked; syncSceneFromMol(); });
+document.getElementById("chk-dipole-arrow").addEventListener("change", e => { showDipole = e.target.checked; syncSceneFromMol(); });
+
+// Torsion scan
+document.getElementById("btn-torsion-scan").addEventListener("click", () => {
+  const idx = parseInt(document.getElementById("torsion-select").value, 10);
+  if (isNaN(idx) || idx < 0 || !rotatableBonds[idx]) return showError("No rotatable single bond available.");
+  const rb = rotatableBonds[idx];
+  const saved = currentMol.atoms.map(a => ({ ...a }));
+  const energies = [];
+  for (let deg = 0; deg <= 360; deg += 10) {
+    rotateFragmentAroundBond(currentMol.atoms, rb, deg);
+    energies.push(computeEnergyAndForces(currentMol.atoms, currentTopo, null).total);
+  }
+  currentMol.atoms = saved;
+  syncSceneFromMol();
+  drawLineChart("torsion-chart", [{ data: energies, color: "#a371f7" }], "0–360°", v => v.toFixed(1));
+});
+
+document.getElementById("torsion-slider").addEventListener("input", e => {
+  const idx = parseInt(document.getElementById("torsion-select").value, 10);
+  document.getElementById("torsion-val").textContent = `${e.target.value}°`;
+  if (isNaN(idx) || idx < 0 || !rotatableBonds[idx]) return;
+  rotateFragmentAroundBond(currentMol.atoms, rotatableBonds[idx], Number(e.target.value));
+  syncSceneFromMol(); updateAllPanels();
+});
+
+// Vibrations & MD
+document.getElementById("btn-calc-vib").addEventListener("click", () => {
+  vibModes = computeVibrationalModes(currentMol, currentTopo);
+  const sel = document.getElementById("vib-mode-select"); sel.innerHTML = "";
+  if (vibModes.length === 0) {
+    sel.innerHTML = `<option>No positive modes (optimize first)</option>`;
+    document.getElementById("btn-play-vib").disabled = true;
+    return;
+  }
+  vibModes.forEach((m, i) => {
+    const opt = document.createElement("option");
+    opt.value = i; opt.textContent = `Mode ${i + 1}: ${m.freq.toFixed(0)} cm⁻¹`;
+    sel.appendChild(opt);
+  });
+  document.getElementById("btn-play-vib").disabled = false;
+  // Draw bar spectrum
+  const c = document.getElementById("vib-chart"), ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, c.width, c.height);
+  const maxF = Math.max(...vibModes.map(m => m.freq), 4000);
+  ctx.strokeStyle = "#222b38"; ctx.beginPath(); ctx.moveTo(10, c.height - 20); ctx.lineTo(c.width - 10, c.height - 20); ctx.stroke();
+  ctx.fillStyle = "#4da6ff";
+  vibModes.forEach(m => {
+    const x = 14 + (m.freq / maxF) * (c.width - 28);
+    ctx.fillRect(x - 2, 16, 4, c.height - 36);
+  });
+  ctx.fillStyle = "#8b98a8"; ctx.font = "10px monospace";
+  ctx.fillText("0 cm⁻¹", 10, c.height - 6);
+  ctx.fillText(`${maxF.toFixed(0)} cm⁻¹`, c.width - 65, c.height - 6);
+});
+
+document.getElementById("btn-play-vib").addEventListener("click", e => {
+  if (vibAnim.active) {
+    vibAnim.active = false;
+    if (vibAnim.baseAtoms) currentMol.atoms = vibAnim.baseAtoms.map(a => ({ ...a }));
+    syncSceneFromMol(); e.currentTarget.textContent = "Animate";
+  } else {
+    const idx = parseInt(document.getElementById("vib-mode-select").value, 10);
+    if (!vibModes[idx]) return;
+    stopAllDynamics();
+    vibAnim = { active: true, mode: vibModes[idx], phase: 0, baseAtoms: currentMol.atoms.map(a => ({ ...a })) };
+    e.currentTarget.textContent = "Stop";
+  }
+});
+
+document.getElementById("md-temp").addEventListener("input", e => document.getElementById("md-temp-val").textContent = `${e.target.value} K`);
+document.getElementById("btn-md-toggle").addEventListener("click", e => {
+  if (mdState.active) { mdState.active = false; e.currentTarget.textContent = "Start MD"; }
+  else { stopAllDynamics(); mdState.active = true; mdState.vel = new Float64Array(currentMol.atoms.length * 3); e.currentTarget.textContent = "Stop MD"; }
+});
+
+// Compare all 3 algorithms
+document.getElementById("btn-run-compare").addEventListener("click", () => {
+  const algos = [{ id: "sd", name: "SD", color: "#f85149" }, { id: "cg", name: "CG", color: "#3fb950" }, { id: "fire", name: "FIRE", color: "#4da6ff" }];
+  const series = [], summary = [];
+  for (const a of algos) {
+    const atoms = initialAtomsSnapshot.map(at => ({ ...at }));
+    const st = { iter: 0, maxIter: 300, forceTol: 0.04, energy: 0, decomp: {}, maxForce: 0, history: [], converged: false, sdStep: 0.0015, cgDir: new Float64Array(atoms.length * 3), cgPrevGrad: null, fireVel: new Float64Array(atoms.length * 3), fireDt: 0.012, fireAlpha: 0.1, firePosSteps: 0 };
+    while (runOneOptimizerStep(atoms, currentTopo, a.id, st)) {}
+    series.push({ data: st.history, color: a.color });
+    summary.push(`<span style="color:${a.color}">■ ${a.name}</span>: ${st.iter} iters, E=${st.energy.toFixed(2)}, ${st.converged ? "Conv" : "Max"}`);
+  }
+  drawLineChart("compare-chart", series, "300 iters", v => v.toFixed(1));
+  document.getElementById("compare-summary").innerHTML = summary.join("<br>");
+});
+
+// Raycaster (Selection & Hover Tooltip)
+const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+const tooltip = document.getElementById("hover-tooltip");
+let pointerDown = { x: 0, y: 0 };
+
+canvas.addEventListener("pointerdown", e => { pointerDown = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener("pointermove", e => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(atomMeshes, false);
+  if (hits.length > 0) {
+    const idx = hits[0].object.userData.atomIndex;
+    const charges = computePartialCharges(currentMol);
+    tooltip.style.display = "block";
+    tooltip.style.left = `${e.clientX - rect.left + 12}px`;
+    tooltip.style.top = `${e.clientY - rect.top + 12}px`;
+    tooltip.textContent = `${currentMol.atoms[idx].el}${idx + 1} | q=${charges[idx] >= 0 ? "+" : ""}${charges[idx].toFixed(3)}e`;
+  } else {
+    tooltip.style.display = "none";
+  }
+});
+
+canvas.addEventListener("pointerup", e => {
+  if (e.button !== 0 || Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 5) return;
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const atomHits = raycaster.intersectObjects(atomMeshes, false);
+
+  if (atomHits.length > 0) {
+    const idx = atomHits[0].object.userData.atomIndex;
+    const pos = selectedIndices.indexOf(idx);
+    if (pos !== -1) selectedIndices.splice(pos, 1);
+    else { if (selectedIndices.length >= 4) selectedIndices.shift(); selectedIndices.push(idx); }
+    syncSceneFromMol(); updateMeasurementUI();
+  }
+});
+
+// Export / Import (.xyz and .png)
+function getXYZString() {
+  return [String(currentMol.atoms.length), `${currentMol.name} (${currentMol.formula})`,
+    ...currentMol.atoms.map(a => `${a.el.padEnd(2)} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`)].join("\n") + "\n";
+}
+function downloadBlob(content, name, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById("btn-export-xyz").addEventListener("click", () => downloadBlob(getXYZString(), `${currentMol.name.toLowerCase().replace(/\s+/g,"_")}.xyz`, "chemical/x-xyz"));
+document.getElementById("btn-png").addEventListener("click", () => {
+  renderer.render(scene, camera);
+  const a = document.createElement("a"); a.href = canvas.toDataURL("image/png"); a.download = `${currentMol.name.toLowerCase().replace(/\s+/g,"_")}.png`; a.click();
+});
+
+// XYZ Upload & Drag-Drop
+document.getElementById("btn-open-xyz").addEventListener("click", () => document.getElementById("file-xyz").click());
+document.getElementById("file-xyz").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => { try { loadMoleculeData(parseXYZ(r.result, f.name), false); } catch (err) { showError(err.message); } };
+  r.readAsText(f); e.target.value = "";
+});
+const dropOverlay = document.getElementById("drop-overlay");
+viewportWrap.addEventListener("dragover", e => { e.preventDefault(); dropOverlay.classList.add("visible"); });
+viewportWrap.addEventListener("dragleave", () => dropOverlay.classList.remove("visible"));
+viewportWrap.addEventListener("drop", e => {
+  e.preventDefault(); dropOverlay.classList.remove("visible");
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => { try { loadMoleculeData(parseXYZ(r.result, f.name), false); } catch (err) { showError(err.message); } };
+  r.readAsText(f);
+});
+
+// Theme, Help & Keyboard Shortcuts
+document.getElementById("btn-theme").addEventListener("click", () => {
+  const light = document.body.classList.toggle("light-theme");
+  scene.background.setHex(light ? 0xf3f6fa : 0x0b0f14);
+});
+const helpModal = document.getElementById("help-modal");
+document.getElementById("btn-help").addEventListener("click", () => helpModal.classList.add("visible"));
+document.getElementById("btn-close-help").addEventListener("click", () => helpModal.classList.remove("visible"));
+
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); document.getElementById(optState.running ? "btn-pause" : "btn-opt").click(); }
+  else if (e.key === "r" || e.key === "R") document.getElementById("btn-reset").click();
+  else if (e.key === "d" || e.key === "D") document.getElementById("btn-distort").click();
+  else if (["1","2","3","4"].includes(e.key)) {
+    const styles = ["ball-stick","sticks","space-fill","wireframe"];
+    displayStyle = styles[Number(e.key) - 1];
+    document.getElementById("style-select").value = displayStyle;
+    buildSceneObjects();
+  }
+});
+
+// Boot: render molecule library and load Water
+renderSidebar();
+loadMoleculeData(MOLECULES[0], true);
+</script>
+</body>
+</html>
